@@ -1,0 +1,11 @@
+.venv/
+__pycache__/
+*.pyc
+third_party/
+runs/*
+!runs/demo_synthetic/
+data/faces/*
+!data/faces/README.md
+*.onnx
+.ipynb_checkpoints/
+.pytest_cache/

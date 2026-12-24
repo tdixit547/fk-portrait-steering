@@ -1,0 +1,762 @@
+{
+  "meta": {
+    "prompt": "synthetic demo: reward = warmth",
+    "config": {
+      "lmbda": 12.0,
+      "potential_type": "max"
+    },
+    "potential_type": "max",
+    "lmbda": 12.0,
+    "num_particles": 8,
+    "time_steps": 50,
+    "resampling_steps": [
+      15,
+      20,
+      25,
+      30,
+      35,
+      40,
+      49
+    ],
+    "adaptive_resampling": true,
+    "final": [
+      {
+        "slot": 0,
+        "image": "final/00.png",
+        "scores": {
+          "reward": 0.963193416595459
+        }
+      },
+      {
+        "slot": 1,
+        "image": "final/01.png",
+        "scores": {
+          "reward": 0.8732552528381348
+        }
+      },
+      {
+        "slot": 2,
+        "image": "final/02.png",
+        "scores": {
+          "reward": 0.9417062401771545
+        }
+      },
+      {
+        "slot": 3,
+        "image": "final/03.png",
+        "scores": {
+          "reward": 0.9027423858642578
+        }
+      },
+      {
+        "slot": 4,
+        "image": "final/04.png",
+        "scores": {
+          "reward": 0.5736451745033264
+        }
+      },
+      {
+        "slot": 5,
+        "image": "final/05.png",
+        "scores": {
+          "reward": 0.8527750968933105
+        }
+      },
+      {
+        "slot": 6,
+        "image": "final/06.png",
+        "scores": {
+          "reward": 0.4698706865310669
+        }
+      },
+      {
+        "slot": 7,
+        "image": "final/07.png",
+        "scores": {
+          "reward": 0.8268214464187622
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "sampling_idx": 15,
+      "ess": 1.5031284093856812,
+      "resampled": true,
+      "parents": [
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6,
+        6
+      ],
+      "candidates": [
+        {
+          "slot": 0,
+          "reward": 0.27953317761421204,
+          "weight": 0.13554264605045319,
+          "components": {
+            "warmth": 0.5590663552284241,
+            "brightness": -0.10271605849266052
+          },
+          "thumb": "thumbs/step00_p00.jpg"
+        },
+        {
+          "slot": 1,
+          "reward": 0.12036541104316711,
+          "weight": 0.020070942118763924,
+          "components": {
+            "warmth": 0.24073082208633423,
+            "brightness": 0.08900100737810135
+          },
+          "thumb": "thumbs/step00_p01.jpg"
+        },
+        {
+          "slot": 2,
+          "reward": 0.09599575400352478,
+          "weight": 0.014981815591454506,
+          "components": {
+            "warmth": 0.19199150800704956,
+            "brightness": 0.37971898913383484
+          },
+          "thumb": "thumbs/step00_p02.jpg"
+        },
+        {
+          "slot": 3,
+          "reward": 0.0,
+          "weight": 0.004734556656330824,
+          "components": {
+            "warmth": -0.1530904769897461,
+            "brightness": -0.055358488112688065
+          },
+          "thumb": "thumbs/step00_p03.jpg"
+        },
+        {
+          "slot": 4,
+          "reward": 0.0,
+          "weight": 0.004734556656330824,
+          "components": {
+            "warmth": -0.2195720672607422,
+            "brightness": 0.36952292919158936
+          },
+          "thumb": "thumbs/step00_p04.jpg"
+        },
+        {
+          "slot": 5,
+          "reward": 0.02035084366798401,
+          "weight": 0.00604419456794858,
+          "components": {
+            "warmth": 0.04070168733596802,
+            "brightness": -0.08564484119415283
+          },
+          "thumb": "thumbs/step00_p05.jpg"
+        },
+        {
+          "slot": 6,
+          "reward": 0.42787203192710876,
+          "weight": 0.8038015365600586,
+          "components": {
+            "warmth": 0.8557440638542175,
+            "brightness": 0.3596961796283722
+          },
+          "thumb": "thumbs/step00_p06.jpg"
+        },
+        {
+          "slot": 7,
+          "reward": 0.0630529373884201,
+          "weight": 0.010089782997965813,
+          "components": {
+            "warmth": 0.1261058747768402,
+            "brightness": -0.2980124056339264
+          },
+          "thumb": "thumbs/step00_p07.jpg"
+        }
+      ]
+    },
+    {
+      "sampling_idx": 20,
+      "ess": 4.142537593841553,
+      "resampled": false,
+      "parents": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "candidates": [
+        {
+          "slot": 0,
+          "reward": 0.42787203192710876,
+          "weight": 0.043647412210702896,
+          "components": {
+            "warmth": 0.5161016583442688,
+            "brightness": 0.35727426409721375
+          },
+          "thumb": "thumbs/step01_p00.jpg"
+        },
+        {
+          "slot": 1,
+          "reward": 0.43476927280426025,
+          "weight": 0.04741369187831879,
+          "components": {
+            "warmth": 0.8695385456085205,
+            "brightness": 0.39333483576774597
+          },
+          "thumb": "thumbs/step01_p01.jpg"
+        },
+        {
+          "slot": 2,
+          "reward": 0.5026311278343201,
+          "weight": 0.10704539716243744,
+          "components": {
+            "warmth": 1.0052622556686401,
+            "brightness": 0.3271207809448242
+          },
+          "thumb": "thumbs/step01_p02.jpg"
+        },
+        {
+          "slot": 3,
+          "reward": 0.5371257662773132,
+          "weight": 0.16193397343158722,
+          "components": {
+            "warmth": 1.0742515325546265,
+            "brightness": 0.28508856892585754
+          },
+          "thumb": "thumbs/step01_p03.jpg"
+        },
+        {
+          "slot": 4,
+          "reward": 0.6176636219024658,
+          "weight": 0.4256609380245209,
+          "components": {
+            "warmth": 1.2353272438049316,
+            "brightness": 0.31584659218788147
+          },
+          "thumb": "thumbs/step01_p04.jpg"
+        },
+        {
+          "slot": 5,
+          "reward": 0.4462559223175049,
+          "weight": 0.054421037435531616,
+          "components": {
+            "warmth": 0.8925118446350098,
+            "brightness": 0.3795795142650604
+          },
+          "thumb": "thumbs/step01_p05.jpg"
+        },
+        {
+          "slot": 6,
+          "reward": 0.5094910264015198,
+          "weight": 0.11623014509677887,
+          "components": {
+            "warmth": 1.0189820528030396,
+            "brightness": 0.3476606607437134
+          },
+          "thumb": "thumbs/step01_p06.jpg"
+        },
+        {
+          "slot": 7,
+          "reward": 0.42787203192710876,
+          "weight": 0.043647412210702896,
+          "components": {
+            "warmth": 0.5852408409118652,
+            "brightness": 0.4746464192867279
+          },
+          "thumb": "thumbs/step01_p07.jpg"
+        }
+      ]
+    },
+    {
+      "sampling_idx": 25,
+      "ess": 2.021017551422119,
+      "resampled": true,
+      "parents": [
+        4,
+        2,
+        4,
+        4,
+        4,
+        4,
+        5,
+        3
+      ],
+      "candidates": [
+        {
+          "slot": 0,
+          "reward": 0.42787203192710876,
+          "weight": 0.010941728949546814,
+          "components": {
+            "warmth": 0.3360321521759033,
+            "brightness": 0.3025565445423126
+          },
+          "thumb": "thumbs/step02_p00.jpg"
+        },
+        {
+          "slot": 1,
+          "reward": 0.6677602529525757,
+          "weight": 0.1946575939655304,
+          "components": {
+            "warmth": 1.3355205059051514,
+            "brightness": 0.39101436734199524
+          },
+          "thumb": "thumbs/step02_p01.jpg"
+        },
+        {
+          "slot": 2,
+          "reward": 0.5026311278343201,
+          "weight": 0.026834622025489807,
+          "components": {
+            "warmth": 0.9144922494888306,
+            "brightness": 0.14253854751586914
+          },
+          "thumb": "thumbs/step02_p02.jpg"
+        },
+        {
+          "slot": 3,
+          "reward": 0.5371257662773132,
+          "weight": 0.04059433564543724,
+          "components": {
+            "warmth": 0.8798356056213379,
+            "brightness": 0.3593786656856537
+          },
+          "thumb": "thumbs/step02_p03.jpg"
+        },
+        {
+          "slot": 4,
+          "reward": 0.7711665034294128,
+          "weight": 0.6732504367828369,
+          "components": {
+            "warmth": 1.5423330068588257,
+            "brightness": 0.2075292021036148
+          },
+          "thumb": "thumbs/step02_p04.jpg"
+        },
+        {
+          "slot": 5,
+          "reward": 0.4462559223175049,
+          "weight": 0.0136425094678998,
+          "components": {
+            "warmth": 0.504286527633667,
+            "brightness": 0.14459554851055145
+          },
+          "thumb": "thumbs/step02_p05.jpg"
+        },
+        {
+          "slot": 6,
+          "reward": 0.5094910264015198,
+          "weight": 0.02913709543645382,
+          "components": {
+            "warmth": 0.996187150478363,
+            "brightness": 0.3463430404663086
+          },
+          "thumb": "thumbs/step02_p06.jpg"
+        },
+        {
+          "slot": 7,
+          "reward": 0.42787203192710876,
+          "weight": 0.010941728949546814,
+          "components": {
+            "warmth": 0.461101233959198,
+            "brightness": 0.43056705594062805
+          },
+          "thumb": "thumbs/step02_p07.jpg"
+        }
+      ]
+    },
+    {
+      "sampling_idx": 30,
+      "ess": 3.847445249557495,
+      "resampled": true,
+      "parents": [
+        2,
+        4,
+        2,
+        3,
+        5,
+        3,
+        4,
+        5
+      ],
+      "candidates": [
+        {
+          "slot": 0,
+          "reward": 0.7711665034294128,
+          "weight": 0.12779945135116577,
+          "components": {
+            "warmth": 1.287957787513733,
+            "brightness": 0.11032167077064514
+          },
+          "thumb": "thumbs/step03_p00.jpg"
+        },
+        {
+          "slot": 1,
+          "reward": 0.5600178241729736,
+          "weight": 0.010141930542886257,
+          "components": {
+            "warmth": 1.1200356483459473,
+            "brightness": 0.14263202250003815
+          },
+          "thumb": "thumbs/step03_p01.jpg"
+        },
+        {
+          "slot": 2,
+          "reward": 0.7711665034294128,
+          "weight": 0.12779945135116577,
+          "components": {
+            "warmth": 1.3352514505386353,
+            "brightness": 0.23275883495807648
+          },
+          "thumb": "thumbs/step03_p02.jpg"
+        },
+        {
+          "slot": 3,
+          "reward": 0.7711665034294128,
+          "weight": 0.12779945135116577,
+          "components": {
+            "warmth": 1.517172932624817,
+            "brightness": 0.21531568467617035
+          },
+          "thumb": "thumbs/step03_p03.jpg"
+        },
+        {
+          "slot": 4,
+          "reward": 0.872462272644043,
+          "weight": 0.43095847964286804,
+          "components": {
+            "warmth": 1.744924545288086,
+            "brightness": 0.10799234360456467
+          },
+          "thumb": "thumbs/step03_p04.jpg"
+        },
+        {
+          "slot": 5,
+          "reward": 0.7886471748352051,
+          "weight": 0.15762685239315033,
+          "components": {
+            "warmth": 1.5772943496704102,
+            "brightness": 0.31412172317504883
+          },
+          "thumb": "thumbs/step03_p05.jpg"
+        },
+        {
+          "slot": 6,
+          "reward": 0.4462559223175049,
+          "weight": 0.002589683048427105,
+          "components": {
+            "warmth": 0.2779136896133423,
+            "brightness": -0.1000012680888176
+          },
+          "thumb": "thumbs/step03_p06.jpg"
+        },
+        {
+          "slot": 7,
+          "reward": 0.5941988825798035,
+          "weight": 0.015284677036106586,
+          "components": {
+            "warmth": 1.188397765159607,
+            "brightness": 0.3049224317073822
+          },
+          "thumb": "thumbs/step03_p07.jpg"
+        }
+      ]
+    },
+    {
+      "sampling_idx": 35,
+      "ess": 4.025150775909424,
+      "resampled": false,
+      "parents": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "candidates": [
+        {
+          "slot": 0,
+          "reward": 0.7711665034294128,
+          "weight": 0.05071110650897026,
+          "components": {
+            "warmth": 1.2885452508926392,
+            "brightness": 0.19897796213626862
+          },
+          "thumb": "thumbs/step04_p00.jpg"
+        },
+        {
+          "slot": 1,
+          "reward": 0.8866653442382812,
+          "weight": 0.20278196036815643,
+          "components": {
+            "warmth": 1.7733306884765625,
+            "brightness": 0.14568354189395905
+          },
+          "thumb": "thumbs/step04_p01.jpg"
+        },
+        {
+          "slot": 2,
+          "reward": 0.771662175655365,
+          "weight": 0.05101364105939865,
+          "components": {
+            "warmth": 1.54332435131073,
+            "brightness": 0.19923806190490723
+          },
+          "thumb": "thumbs/step04_p02.jpg"
+        },
+        {
+          "slot": 3,
+          "reward": 0.7711665034294128,
+          "weight": 0.05071110650897026,
+          "components": {
+            "warmth": 1.4258992671966553,
+            "brightness": 0.15342217683792114
+          },
+          "thumb": "thumbs/step04_p03.jpg"
+        },
+        {
+          "slot": 4,
+          "reward": 0.8316450119018555,
+          "weight": 0.10478255897760391,
+          "components": {
+            "warmth": 1.663290023803711,
+            "brightness": 0.14295028150081635
+          },
+          "thumb": "thumbs/step04_p04.jpg"
+        },
+        {
+          "slot": 5,
+          "reward": 0.7711665034294128,
+          "weight": 0.05071110650897026,
+          "components": {
+            "warmth": 1.2191734313964844,
+            "brightness": 0.21019329130649567
+          },
+          "thumb": "thumbs/step04_p05.jpg"
+        },
+        {
+          "slot": 6,
+          "reward": 0.9486693739891052,
+          "weight": 0.42674192786216736,
+          "components": {
+            "warmth": 1.8973387479782104,
+            "brightness": 0.02140454389154911
+          },
+          "thumb": "thumbs/step04_p06.jpg"
+        },
+        {
+          "slot": 7,
+          "reward": 0.7886471748352051,
+          "weight": 0.06254668533802032,
+          "components": {
+            "warmth": 1.2139149904251099,
+            "brightness": 0.45044639706611633
+          },
+          "thumb": "thumbs/step04_p07.jpg"
+        }
+      ]
+    },
+    {
+      "sampling_idx": 40,
+      "ess": 3.5961833000183105,
+      "resampled": true,
+      "parents": [
+        1,
+        1,
+        6,
+        6,
+        2,
+        6,
+        5,
+        1
+      ],
+      "candidates": [
+        {
+          "slot": 0,
+          "reward": 0.7711665034294128,
+          "weight": 0.03416663035750389,
+          "components": {
+            "warmth": 1.0024473667144775,
+            "brightness": 0.072702556848526
+          },
+          "thumb": "thumbs/step05_p00.jpg"
+        },
+        {
+          "slot": 1,
+          "reward": 0.9786754250526428,
+          "weight": 0.4121374785900116,
+          "components": {
+            "warmth": 1.9573508501052856,
+            "brightness": 0.1510157734155655
+          },
+          "thumb": "thumbs/step05_p01.jpg"
+        },
+        {
+          "slot": 2,
+          "reward": 0.827135443687439,
+          "weight": 0.06687843054533005,
+          "components": {
+            "warmth": 1.654270887374878,
+            "brightness": 0.1409372240304947
+          },
+          "thumb": "thumbs/step05_p02.jpg"
+        },
+        {
+          "slot": 3,
+          "reward": 0.7711665034294128,
+          "weight": 0.03416663035750389,
+          "components": {
+            "warmth": 1.3707218170166016,
+            "brightness": 0.13731782138347626
+          },
+          "thumb": "thumbs/step05_p03.jpg"
+        },
+        {
+          "slot": 4,
+          "reward": 0.8316450119018555,
+          "weight": 0.07059729099273682,
+          "components": {
+            "warmth": 1.499007225036621,
+            "brightness": 0.23651814460754395
+          },
+          "thumb": "thumbs/step05_p04.jpg"
+        },
+        {
+          "slot": 5,
+          "reward": 0.7711665034294128,
+          "weight": 0.03416663035750389,
+          "components": {
+            "warmth": 1.1460061073303223,
+            "brightness": 0.2572246789932251
+          },
+          "thumb": "thumbs/step05_p05.jpg"
+        },
+        {
+          "slot": 6,
+          "reward": 0.9537919759750366,
+          "weight": 0.30574604868888855,
+          "components": {
+            "warmth": 1.9075839519500732,
+            "brightness": 0.02811248041689396
+          },
+          "thumb": "thumbs/step05_p06.jpg"
+        },
+        {
+          "slot": 7,
+          "reward": 0.7886471748352051,
+          "weight": 0.04214085638523102,
+          "components": {
+            "warmth": 0.8231902122497559,
+            "brightness": 0.2840193212032318
+          },
+          "thumb": "thumbs/step05_p07.jpg"
+        }
+      ]
+    },
+    {
+      "sampling_idx": 49,
+      "ess": 5.650711536407471,
+      "resampled": false,
+      "parents": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "candidates": [
+        {
+          "slot": 0,
+          "reward": 0.9786754250526428,
+          "weight": 0.0784665048122406,
+          "components": {
+            "warmth": 1.926386833190918,
+            "brightness": 0.08054804801940918
+          },
+          "thumb": "thumbs/step06_p00.jpg"
+        },
+        {
+          "slot": 1,
+          "reward": 0.9786754250526428,
+          "weight": 0.0784665048122406,
+          "components": {
+            "warmth": 1.7465105056762695,
+            "brightness": 0.0382564477622509
+          },
+          "thumb": "thumbs/step06_p01.jpg"
+        },
+        {
+          "slot": 2,
+          "reward": 0.9537919759750366,
+          "weight": 0.07846649736166,
+          "components": {
+            "warmth": 1.883412480354309,
+            "brightness": 0.2527681887149811
+          },
+          "thumb": "thumbs/step06_p02.jpg"
+        },
+        {
+          "slot": 3,
+          "reward": 0.9537919759750366,
+          "weight": 0.07846649736166,
+          "components": {
+            "warmth": 1.8054847717285156,
+            "brightness": 0.17431823909282684
+          },
+          "thumb": "thumbs/step06_p03.jpg"
+        },
+        {
+          "slot": 4,
+          "reward": 0.827135443687439,
+          "weight": 0.264600545167923,
+          "components": {
+            "warmth": 1.1472903490066528,
+            "brightness": 0.3649842441082001
+          },
+          "thumb": "thumbs/step06_p04.jpg"
+        },
+        {
+          "slot": 5,
+          "reward": 0.9537919759750366,
+          "weight": 0.07846649736166,
+          "components": {
+            "warmth": 1.705550193786621,
+            "brightness": -0.009387453086674213
+          },
+          "thumb": "thumbs/step06_p05.jpg"
+        },
+        {
+          "slot": 6,
+          "reward": 0.7711665034294128,
+          "weight": 0.264600545167923,
+          "components": {
+            "warmth": 0.9397413730621338,
+            "brightness": 0.503640353679657
+          },
+          "thumb": "thumbs/step06_p06.jpg"
+        },
+        {
+          "slot": 7,
+          "reward": 0.9786754250526428,
+          "weight": 0.0784665048122406,
+          "components": {
+            "warmth": 1.6536428928375244,
+            "brightness": 0.15609954297542572
+          },
+          "thumb": "thumbs/step06_p07.jpg"
+        }
+      ]
+    }
+  ]
+}

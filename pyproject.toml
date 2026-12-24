@@ -1,0 +1,12 @@
+[project]
+name = "portrait-fk"
+version = "0.1.0"
+description = "FK diffusion steering for identity- and style-aware portraits, with particle-tree tracing"
+requires-python = ">=3.10"
+
+[tool.setuptools.packages.find]
+include = ["portrait_fk*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

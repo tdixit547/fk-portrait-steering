@@ -1,0 +1,106 @@
+"""High-level entry point: one steered (or unsteered) generation with a traced particle tree."""
+
+from __future__ import annotations
+
+import time
+from dataclasses import asdict, dataclass
+from typing import Callable, Dict, List, Optional, Union
+
+import torch
+
+from portrait_fk import rewards as reward_registry
+from portrait_fk.tracing import RunTracer
+
+
+@dataclass
+class SteerConfig:
+    num_particles: int = 4
+    time_steps: int = 50
+    lmbda: float = 10.0
+    potential_type: str = "max"  # max | add | diff | rt
+    adaptive_resampling: bool = True
+    resample_frequency: int = 5
+    # Start late enough that x0 predictions contain a detectable face (see IdentityReward).
+    resampling_t_start: int = 15
+    resampling_t_end: int = 40
+    guidance_scale: float = 7.5
+    # eta > 0 is required: with deterministic DDIM, resampled copies never diverge.
+    eta: float = 1.0
+    use_smc: bool = True
+
+    def fkd_args(self, reward_name: str, tracer: Optional[RunTracer]) -> dict:
+        return dict(
+            use_smc=self.use_smc,
+            potential_type=self.potential_type,
+            lmbda=self.lmbda,
+            num_particles=self.num_particles,
+            adaptive_resampling=self.adaptive_resampling,
+            resample_frequency=self.resample_frequency,
+            resampling_t_start=self.resampling_t_start,
+            resampling_t_end=self.resampling_t_end,
+            time_steps=self.time_steps,
+            guidance_reward_fn=reward_name,
+            tracer=tracer,
+        )
+
+
+def steer(
+    pipe,
+    prompt: str,
+    reward: Union[str, Callable],
+    cfg: SteerConfig = SteerConfig(),
+    *,
+    seed: int = 0,
+    negative_prompt: Optional[str] = "blurry, deformed, low quality, extra fingers",
+    ip_adapter_image_embeds: Optional[List[torch.Tensor]] = None,
+    out_dir: Optional[str] = None,
+    final_scorers: Optional[Dict[str, Callable]] = None,
+):
+    """
+    Run one FK-steered generation (or a plain N-sample baseline if cfg.use_smc is False).
+
+    Returns (pil_images, tracer). With out_dir set, writes trace.json, per-step
+    thumbnails and final images for the viewer.
+    """
+    if callable(reward):
+        reward_registry.register("__run__", reward)
+        reward_name, reward_fn = "__run__", reward
+    else:
+        reward_name, reward_fn = reward, reward_registry.get(reward)
+
+    tracer = RunTracer(out_dir=out_dir)
+    if hasattr(reward_fn, "last_components"):
+        tracer.component_source = lambda: reward_fn.last_components
+    tracer.meta.update(prompt=prompt, seed=seed, config=asdict(cfg), reward=reward_name)
+
+    n = cfg.num_particles
+    torch.manual_seed(seed)  # also seeds torch.multinomial inside resampling
+    generator = torch.Generator("cuda").manual_seed(seed)
+
+    kwargs = {}
+    if ip_adapter_image_embeds is not None:
+        kwargs["ip_adapter_image_embeds"] = ip_adapter_image_embeds
+
+    t0 = time.time()
+    out = pipe(
+        prompt=[prompt] * n,
+        negative_prompt=[negative_prompt] * n if negative_prompt else None,
+        num_inference_steps=cfg.time_steps,
+        guidance_scale=cfg.guidance_scale,
+        eta=cfg.eta,
+        generator=generator,
+        fkd_args=cfg.fkd_args(reward_name, tracer),
+        **kwargs,
+    )
+    images = out.images if hasattr(out, "images") else out[0]
+    tracer.meta["wall_seconds"] = time.time() - t0
+
+    scores = {"reward": list(reward_fn(images, [prompt] * n))}
+    if hasattr(reward_fn, "last_components"):
+        scores.update({f"reward/{k}": v for k, v in reward_fn.last_components.items()})
+    for name, fn in (final_scorers or {}).items():
+        scores[name] = list(fn(images, [prompt] * n))
+
+    tracer.record_final(images, scores)
+    tracer.save()
+    return images, tracer

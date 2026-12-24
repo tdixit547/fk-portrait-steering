@@ -1,0 +1,15 @@
+# Colab/Kaggle GPU runtime (CUDA 12). torch/torchvision come preinstalled there.
+diffusers==0.32.2
+transformers>=4.41,<4.48
+accelerate>=1.2
+huggingface_hub>=0.26,<0.30
+insightface==0.7.3
+onnxruntime-gpu>=1.18
+opencv-python-headless
+scikit-image
+pandas
+matplotlib
+pillow
+pytest
+# optional, independent quality metric (may need an older transformers):
+# image-reward

@@ -1,0 +1,61 @@
+"""ArcFace identity similarity via insightface."""
+
+from __future__ import annotations
+
+from typing import List, Optional
+
+import numpy as np
+
+
+class FaceAnalyzer:
+    """Thin wrapper over insightface FaceAnalysis; shared by the reward and IP-Adapter-FaceID."""
+
+    _cache = {}
+
+    def __init__(self, model_name: str = "buffalo_l", det_size: int = 640):
+        from insightface.app import FaceAnalysis
+
+        key = (model_name, det_size)
+        if key not in FaceAnalyzer._cache:
+            app = FaceAnalysis(name=model_name, providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
+            app.prepare(ctx_id=0, det_size=(det_size, det_size))
+            FaceAnalyzer._cache[key] = app
+        self.app = FaceAnalyzer._cache[key]
+
+    def embed(self, pil_image) -> Optional[np.ndarray]:
+        """L2-normalised 512-d embedding of the largest face, or None if no face is found."""
+        bgr = np.asarray(pil_image.convert("RGB"))[:, :, ::-1]
+        faces = self.app.get(bgr)
+        if not faces:
+            return None
+        face = max(faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
+        return face.normed_embedding.astype(np.float32)
+
+
+class IdentityReward:
+    """
+    Cosine similarity between each image's face and a reference face.
+
+    Early in denoising the x0 prediction is a blur with no detectable face; those
+    particles get `no_face_score` instead of crashing or getting -inf. Pick it so
+    "no face yet" sits below a typical match but doesn't wipe a particle out
+    (with lambda~10, a 0.0 vs 0.4 gap is already a ~55x weight ratio).
+    """
+
+    def __init__(self, reference_image, model_name: str = "buffalo_l", no_face_score: float = 0.0):
+        self.analyzer = FaceAnalyzer(model_name)
+        ref = self.analyzer.embed(reference_image)
+        if ref is None:
+            raise ValueError("No face detected in the reference image.")
+        self.ref = ref
+        self.no_face_score = no_face_score
+        self.last_face_found: List[bool] = []
+
+    def __call__(self, images, prompts=None) -> List[float]:
+        scores, found = [], []
+        for im in images:
+            e = self.analyzer.embed(im)
+            found.append(e is not None)
+            scores.append(self.no_face_score if e is None else float(np.dot(e, self.ref)))
+        self.last_face_found = found
+        return scores

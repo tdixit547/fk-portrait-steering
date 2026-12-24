@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Particle Tree</title>
+<style>
+  :root {
+    --bg: #fafaf9; --panel: #ffffff; --ink: #1c1917; --muted: #78716c; --line: #d6d3d1;
+    --survive: #0f766e; --pruned: #b91c1c; --hl: #c2410c;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #1c1917; --panel: #292524; --ink: #f5f5f4; --muted: #a8a29e; --line: #44403c;
+      --survive: #2dd4bf; --pruned: #f87171; --hl: #fb923c;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 14px 16px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 16px; margin: 0; }
+  header .meta { color: var(--muted); font-size: 13px; }
+  main { display: grid; grid-template-columns: 1fr 280px; min-height: calc(100vh - 56px); }
+  @media (max-width: 800px) { main { grid-template-columns: 1fr; } }
+  #treewrap { overflow: auto; padding: 16px; position: relative; }
+  #tree { position: relative; }
+  svg#edges { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
+  .col { position: absolute; top: 0; text-align: center; font-size: 12px; color: var(--muted); }
+  .node { position: absolute; border-radius: 6px; border: 2px solid var(--survive); overflow: hidden; cursor: pointer; background: var(--panel); }
+  .node img { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .node.pruned { border-color: var(--pruned); opacity: .35; }
+  .node.hl { border-color: var(--hl); opacity: 1; box-shadow: 0 0 0 3px color-mix(in srgb, var(--hl) 35%, transparent); }
+  .node .badge { position: absolute; top: 2px; right: 2px; background: var(--survive); color: #fff; font-size: 11px; padding: 0 5px; border-radius: 8px; }
+  .node .r { position: absolute; bottom: 0; left: 0; right: 0; font-size: 10px; background: rgba(0,0,0,.55); color: #fff; padding: 1px 3px; }
+  path.edge { fill: none; stroke: var(--line); stroke-width: 1.5; }
+  path.edge.hl { stroke: var(--hl); stroke-width: 3; }
+  aside { border-left: 1px solid var(--line); padding: 16px; background: var(--panel); }
+  aside h2 { font-size: 14px; margin: 0 0 8px; }
+  aside table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  aside td { padding: 3px 0; border-bottom: 1px solid var(--line); }
+  aside td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  .legend span { display: inline-flex; align-items: center; gap: 4px; margin-right: 12px; font-size: 12px; color: var(--muted); }
+  .sw { width: 12px; height: 12px; border: 2px solid; border-radius: 3px; display: inline-block; }
+  #empty { padding: 40px 16px; color: var(--muted); max-width: 560px; }
+  button, label.btn { font: inherit; padding: 5px 10px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); border-radius: 6px; cursor: pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>FK particle tree</h1>
+  <label class="btn">Open run folder<input id="dir" type="file" webkitdirectory hidden></label>
+  <span class="legend">
+    <span><i class="sw" style="border-color:var(--survive)"></i>survived</span>
+    <span><i class="sw" style="border-color:var(--pruned)"></i>pruned</span>
+    <span><i class="sw" style="border-color:var(--hl)"></i>lineage</span>
+  </span>
+  <span class="meta" id="meta"></span>
+</header>
+<main>
+  <div id="treewrap">
+    <div id="empty">
+      Open a run folder (the one containing <code>trace.json</code>), or serve the repo root with
+      <code>python -m http.server</code> and open <code>viewer/?run=../runs/demo</code>.
+      <br><br>Columns are resampling steps. Each node is a particle's predicted clean image at that step.
+      Lines show which particle each survivor was copied from. Hover a final image to trace its ancestry.
+    </div>
+    <div id="tree"><svg id="edges"></svg></div>
+  </div>
+  <aside id="info"><h2>Details</h2><p class="meta">Hover a node.</p></aside>
+</main>
+<script>
+const NODE = 88, GAP_X = 70, GAP_Y = 14, HEAD = 34;
+let files = null;  // Map of relative path -> object URL when loaded from a folder
+let base = "";
+
+const url = rel => rel == null ? null : files ? files.get(rel) : base + rel;
+
+document.getElementById("dir").addEventListener("change", e => {
+  files = new Map();
+  let traceFile = null, root = null;
+  for (const f of e.target.files) {
+    const parts = f.webkitRelativePath.split("/");
+    if (f.name === "trace.json" && (!root || parts.length - 1 < root.length)) { traceFile = f; root = parts.slice(0, -1); }
+  }
+  if (!traceFile) return alert("No trace.json in that folder.");
+  const prefix = root.join("/") + "/";
+  for (const f of e.target.files) {
+    if (f.webkitRelativePath.startsWith(prefix)) files.set(f.webkitRelativePath.slice(prefix.length), URL.createObjectURL(f));
+  }
+  traceFile.text().then(t => render(JSON.parse(t)));
+});
+
+const run = new URLSearchParams(location.search).get("run");
+if (run) {
+  base = run.replace(/\/?$/, "/");
+  fetch(base + "trace.json").then(r => r.json()).then(render).catch(err => {
+    document.getElementById("empty").textContent = "Could not load " + base + "trace.json: " + err;
+  });
+}
+
+function render(trace) {
+  const steps = trace.steps, finals = trace.meta.final || [];
+  const n = steps.length ? steps[0].candidates.length : finals.length;
+  const m = trace.meta, c = m.config || {};
+  document.getElementById("meta").textContent =
+    `"${m.prompt || ""}" · N=${n} · λ=${c.lmbda ?? m.lmbda} · ${c.potential_type ?? m.potential_type}` +
+    ` · ${steps.filter(s => s.resampled).length}/${steps.length} resampled`;
+  document.getElementById("empty").style.display = "none";
+
+  const tree = document.getElementById("tree"), svg = document.getElementById("edges");
+  tree.querySelectorAll(".node,.col").forEach(e => e.remove());
+  svg.innerHTML = "";
+
+  const cols = steps.length + 1;
+  const W = cols * NODE + (cols - 1) * GAP_X, H = HEAD + n * (NODE + GAP_Y);
+  Object.assign(tree.style, { width: W + "px", height: H + "px" });
+  svg.setAttribute("width", W); svg.setAttribute("height", H);
+  const X = s => s * (NODE + GAP_X), Y = i => HEAD + i * (NODE + GAP_Y);
+
+  // children count of each candidate = how many times it appears in `parents`
+  const kids = steps.map(s => { const k = Array(n).fill(0); s.parents.forEach(p => k[p]++); return k; });
+  const nodes = {}, edges = [];
+
+  steps.forEach((s, si) => {
+    addHeader(si, `step ${s.sampling_idx}`, `ESS ${s.ess?.toFixed(1)}${s.resampled ? " ↻" : ""}`);
+    s.candidates.forEach((cand, i) => {
+      const el = addNode(si, i, url(cand.thumb), kids[si][i] === 0, kids[si][i] > 1 ? "×" + kids[si][i] : null, cand.reward);
+      el.onmouseenter = () => { showInfo(`step ${s.sampling_idx}, slot ${i}`, cand); highlight(si, i); };
+      nodes[si + ":" + i] = el;
+    });
+  });
+  addHeader(steps.length, "final", "");
+  finals.forEach((f, i) => {
+    const el = addNode(steps.length, i, url(f.image), false, null, f.scores?.reward);
+    el.onmouseenter = () => { showInfo(`final, slot ${i}`, { reward: f.scores?.reward, components: f.scores }); highlight(steps.length, i); };
+    nodes[steps.length + ":" + i] = el;
+  });
+
+  // edge from candidate parents[s][i] at step s to slot i at step s+1
+  steps.forEach((s, si) => s.parents.forEach((p, i) => {
+    const x1 = X(si) + NODE, y1 = Y(p) + NODE / 2, x2 = X(si + 1), y2 = Y(i) + NODE / 2, mx = (x1 + x2) / 2;
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`);
+    path.setAttribute("class", "edge");
+    svg.appendChild(path);
+    edges.push({ si, from: p, to: i, path });
+  }));
+
+  function highlight(si, i) {
+    Object.values(nodes).forEach(e => e.classList.remove("hl"));
+    edges.forEach(e => e.path.classList.remove("hl"));
+    // walk back to the root
+    let slot = i;
+    nodes[si + ":" + slot]?.classList.add("hl");
+    for (let s = si - 1; s >= 0; s--) {
+      const p = steps[s].parents[slot];
+      edges.find(e => e.si === s && e.to === slot)?.path.classList.add("hl");
+      nodes[s + ":" + p]?.classList.add("hl");
+      slot = p;
+    }
+  }
+
+  function addHeader(si, a, b) {
+    const d = document.createElement("div");
+    d.className = "col"; d.style.left = X(si) + "px"; d.style.width = NODE + "px";
+    d.innerHTML = `<div>${a}</div><div>${b}</div>`;
+    tree.appendChild(d);
+  }
+  function addNode(si, i, src, pruned, badge, reward) {
+    const d = document.createElement("div");
+    d.className = "node" + (pruned ? " pruned" : "");
+    Object.assign(d.style, { left: X(si) + "px", top: Y(i) + "px", width: NODE + "px", height: NODE + "px" });
+    if (src) d.innerHTML = `<img src="${src}" alt="">`;
+    if (badge) d.innerHTML += `<span class="badge">${badge}</span>`;
+    if (reward != null) d.innerHTML += `<span class="r">r=${(+reward).toFixed(3)}</span>`;
+    tree.appendChild(d);
+    return d;
+  }
+}
+
+function showInfo(title, cand) {
+  const rows = [["reward", cand.reward], ["weight", cand.weight]]
+    .concat(Object.entries(cand.components || {}).filter(([k]) => k !== "reward"))
+    .filter(([, v]) => v != null)
+    .map(([k, v]) => `<tr><td>${k}</td><td>${(+v).toFixed(4)}</td></tr>`).join("");
+  document.getElementById("info").innerHTML = `<h2>${title}</h2><table>${rows}</table>`;
+}
+</script>
+</body>
+</html>
