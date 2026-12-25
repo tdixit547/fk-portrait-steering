@@ -27,6 +27,18 @@ class SteerConfig:
     # eta > 0 is required: with deterministic DDIM, resampled copies never diverge.
     eta: float = 1.0
     use_smc: bool = True
+    height: Optional[int] = None  # None = model default (512 for SD1.5)
+    width: Optional[int] = None
+
+    @classmethod
+    def for_steps(cls, time_steps: int, **kw) -> "SteerConfig":
+        """Default schedule rescaled to `time_steps`: resample from 30% to 80% of the way, every 10%."""
+        schedule = dict(
+            resampling_t_start=round(0.3 * time_steps),
+            resampling_t_end=round(0.8 * time_steps),
+            resample_frequency=max(1, round(0.1 * time_steps)),
+        )
+        return cls(time_steps=time_steps, **{**schedule, **kw})
 
     def fkd_args(self, reward_name: str, tracer: Optional[RunTracer]) -> dict:
         return dict(
@@ -88,6 +100,8 @@ def steer(
         num_inference_steps=cfg.time_steps,
         guidance_scale=cfg.guidance_scale,
         eta=cfg.eta,
+        height=cfg.height,
+        width=cfg.width,
         generator=generator,
         fkd_args=cfg.fkd_args(reward_name, tracer),
         **kwargs,

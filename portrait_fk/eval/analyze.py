@@ -30,6 +30,29 @@ def summarise(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def paired_vs_baseline(df: pd.DataFrame) -> pd.DataFrame:
+    """
+    Mean difference from best-of-N, matched on (face, prompt, seed, N). Seeds of the
+    same face/prompt are averaged first, so the CI's sample size is the number of
+    face-prompt pairs, not runs. With few pairs these intervals are only indicative.
+    """
+    from scipy import stats
+
+    unit, match = ["face", "prompt_idx"], ["face", "prompt_idx", "seed", "cfg_num_particles"]
+    steered = df["cfg_use_smc"].astype(str) == "True"
+    rows = []
+    for metric in [m for m in KEY_METRICS if m in df.columns and m != "wall_seconds"]:
+        merged = df[steered].merge(df[~steered][match + [metric]], on=match, suffixes=("", "_base"))
+        merged["diff"] = merged[metric] - merged[metric + "_base"]
+        for config, sub in merged.groupby("config"):
+            d = sub.groupby(unit)["diff"].mean().dropna()
+            n = len(d)
+            half = stats.t.ppf(0.975, n - 1) * d.sem() if n > 1 else np.nan
+            rows.append({"config": config, "metric": metric, "diff": d.mean(), "ci_low": d.mean() - half,
+                         "ci_high": d.mean() + half, "n_pairs": n, "win_rate": (sub["diff"] > 0).mean()})
+    return pd.DataFrame(rows)
+
+
 def plot_scaling(df: pd.DataFrame, out_dir: str) -> None:
     import matplotlib.pyplot as plt
 
@@ -53,4 +76,8 @@ if __name__ == "__main__":
     df = pd.read_csv(path)
     pd.set_option("display.width", 200)
     print(summarise(df).to_string())
+    paired = paired_vs_baseline(df)
+    print("\nPaired difference vs best-of-N (same face, prompt, seed and N):")
+    print(paired.round(3).to_string(index=False))
+    paired.to_csv(os.path.join(os.path.dirname(path), "paired.csv"), index=False)
     plot_scaling(df, os.path.dirname(path))

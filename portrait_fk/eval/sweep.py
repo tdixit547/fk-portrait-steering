@@ -49,19 +49,24 @@ def main():
     ap.add_argument("--no-faceid", action="store_true", help="disable IP-Adapter-FaceID conditioning (ablation)")
     ap.add_argument("--faceid-scale", type=float, default=0.6)
     ap.add_argument("--max-faces", type=int, default=None)
+    ap.add_argument("--size", type=int, default=None, help="image height/width (default: 512)")
+    ap.add_argument("--max-prompts", type=int, default=None)
+    ap.add_argument("--no-quality", action="store_true", help="drop PickScore from reward and eval (saves ~2-4 GB)")
+    ap.add_argument("--reward-clip", default="openai/clip-vit-large-patch14",
+                    help="CLIP used for steering; eval always uses ViT-B/16, so don't pass that here")
     ap.add_argument("--quality-metric", default="PickScore",
                     help='use "ImageReward" for an eval metric independent of the PickScore reward term')
     args = ap.parse_args()
 
     os.makedirs(args.out, exist_ok=True)
-    prompts = json.load(open(args.prompts))
+    prompts = json.load(open(args.prompts))[: args.max_prompts]
     faces = sorted(f for f in os.listdir(args.faces) if f.lower().endswith((".jpg", ".jpeg", ".png", ".webp")))
     faces = faces[: args.max_faces] if args.max_faces else faces
 
     pipe = load_pipeline()
     if not args.no_faceid:
         load_faceid_adapter(pipe, scale=args.faceid_scale)
-    base = SteerConfig(time_steps=args.time_steps)
+    base = SteerConfig.for_steps(args.time_steps, height=args.size, width=args.size)
 
     csv_path = os.path.join(args.out, "results.csv")
     writer, fh = None, open(csv_path, "a", newline="")
@@ -74,10 +79,11 @@ def main():
         face = Image.open(os.path.join(args.faces, face_file)).convert("RGB")
         embeds = None if args.no_faceid else faceid_embeds(face, pipe)
         for p_idx, item in enumerate(prompts):
-            evaluator = Evaluator(reference_face=face, vibe_text=item.get("vibe"), quality_metric=args.quality_metric)
+            evaluator = Evaluator(reference_face=face, vibe_text=item.get("vibe"), quality_metric=None if args.no_quality else args.quality_metric)
             for dw in sorted(set(args.div_weights) | {0.0}):
                 reward = build_portrait_reward(
-                    reference_face=face, vibe_text=item.get("vibe"), weights={"diversity": dw}
+                    reference_face=face, vibe_text=item.get("vibe"), weights={"diversity": dw},
+                    include_quality=not args.no_quality, clip_model=args.reward_clip,
                 )
                 for name, cfg, cfg_dw in configs(args.particles, args.lmbdas, args.potentials, args.div_weights, base):
                     if cfg_dw != dw:

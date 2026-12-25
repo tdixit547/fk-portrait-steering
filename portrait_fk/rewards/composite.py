@@ -35,6 +35,7 @@ def build_portrait_reward(
     include_quality: bool = True,
     include_personal=None,
     no_face_score: float = 0.0,
+    clip_model: str = "openai/clip-vit-large-patch14",
 ) -> CompositeReward:
     """
     Assemble the composite portrait reward from whichever inputs are given.
@@ -50,7 +51,7 @@ def build_portrait_reward(
     if vibe_text:
         from .vibe import VibeTextReward
 
-        enc = enc or ClipEncoder()
+        enc = enc or ClipEncoder(clip_model)
         terms["vibe"] = VibeTextReward(vibe_text, encoder=enc)
     if palette_image is not None:
         from .vibe import PaletteReward
@@ -64,7 +65,7 @@ def build_portrait_reward(
         terms["personal"] = include_personal
     from .diversity import DiversityPenalty
 
-    enc = enc or ClipEncoder()
+    enc = enc or ClipEncoder(clip_model)
     terms["diversity"] = DiversityPenalty(encoder=enc)
 
     default = {"identity": 1.0, "vibe": 0.5, "palette": 0.3, "quality": 0.5, "personal": 0.5, "diversity": 0.3}

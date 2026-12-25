@@ -26,7 +26,7 @@ class Evaluator:
         vibe_text: Optional[str] = None,
         identity_model: str = "facenet",
         clip_model: str = "openai/clip-vit-base-patch16",
-        quality_metric: str = "PickScore",
+        quality_metric: Optional[str] = "PickScore",
         device: str = None,
     ):
         from portrait_fk import rewards as registry
@@ -35,8 +35,8 @@ class Evaluator:
 
         self._pairwise = pairwise_mean_similarity
         self.clip = ClipEncoder(clip_model, device=device)
-        self.quality_name = quality_metric.lower()
-        self.quality = registry.get(quality_metric)  # cached across Evaluator instances
+        self.quality_name = quality_metric.lower() if quality_metric else None
+        self.quality = registry.get(quality_metric) if quality_metric else None  # cached across instances
         self.vibe = VibeTextReward(vibe_text, encoder=self.clip) if vibe_text else None
         self.identity = None
         if reference_face is not None:
@@ -53,7 +53,9 @@ class Evaluator:
         for the unsteered baseline this is exactly best-of-N).
         """
         prompts = [prompt] * len(images)
-        per_image: Dict[str, np.ndarray] = {self.quality_name: np.array(self.quality(images, prompts))}
+        per_image: Dict[str, np.ndarray] = {}
+        if self.quality is not None:
+            per_image[self.quality_name] = np.array(self.quality(images, prompts))
         m: Dict[str, float] = {}
 
         if self.identity is not None:
