@@ -2,7 +2,7 @@
 Genealogy tracing for FK steering.
 
 `TracedFKD` is a drop-in replacement for the vendored `fkd_class.FKD`. The
-resampling math is identical; it additionally records, at every resampling
+resampling math is identical (computed in log space); it additionally records, at every resampling
 step, each candidate's reward (and reward components), the importance
 weights, the ESS, and which candidate each surviving particle was copied from.
 
@@ -182,7 +182,7 @@ class TracedFKD:
         self.ess_threshold = ess_threshold
 
         self.population_rs = torch.ones(num_particles, device=device) * reward_min_value
-        self.product_of_potentials = torch.ones(num_particles, device=device)
+        self.log_product_of_potentials = torch.zeros(num_particles, device=device)
 
         interval = np.arange(resampling_t_start, resampling_t_end + 1, resample_frequency)
         self._resampling_steps = set(np.append(interval, time_steps - 1).tolist())
@@ -206,29 +206,27 @@ class TracedFKD:
         raw_rewards = rs_candidates.tolist()
         is_last = sampling_idx == self.time_steps - 1
 
+        # Same weights as the official FKD, computed in log space: multiplying exp(lambda * r)
+        # across steps over/underflows float32, which makes all particles look equal.
         pt = self.potential_type
         if pt == PotentialType.MAX:
             rs_candidates = torch.max(rs_candidates, self.population_rs)
-            w = torch.exp(self.lmbda * rs_candidates)
+            log_w = self.lmbda * rs_candidates
         elif pt == PotentialType.ADD:
             rs_candidates = rs_candidates + self.population_rs
-            w = torch.exp(self.lmbda * rs_candidates)
+            log_w = self.lmbda * rs_candidates
         elif pt == PotentialType.DIFF:
-            w = torch.exp(self.lmbda * (rs_candidates - self.population_rs))
+            log_w = self.lmbda * (rs_candidates - self.population_rs)
         elif pt == PotentialType.RT:
-            w = torch.exp(self.lmbda * rs_candidates)
+            log_w = self.lmbda * rs_candidates
         else:
             raise ValueError(f"potential_type {pt} not recognized")
 
-        if is_last and pt in (PotentialType.MAX, PotentialType.ADD, PotentialType.RT):
-            w = torch.exp(self.lmbda * rs_candidates) / self.product_of_potentials
+        if is_last and pt != PotentialType.DIFF:
+            log_w = log_w - self.log_product_of_potentials
 
-        w = torch.clamp(w, 0, 1e10)
-        w[torch.isnan(w)] = 0.0
-        if w.sum() <= 0:  # all weights underflowed; fall back to uniform
-            w = torch.ones_like(w)
-
-        normalized_w = w / w.sum()
+        log_w = torch.nan_to_num(log_w, nan=-1e30)  # a NaN reward means "never pick this particle"
+        normalized_w = torch.softmax(log_w, dim=0)
         ess = (1.0 / normalized_w.pow(2).sum()).item()
 
         do_resample = True
@@ -236,9 +234,9 @@ class TracedFKD:
             do_resample = ess < self.ess_threshold * self.num_particles
 
         if do_resample:
-            indices = torch.multinomial(w, num_samples=self.num_particles, replacement=True)
+            indices = torch.multinomial(normalized_w, num_samples=self.num_particles, replacement=True)
         else:
-            indices = torch.arange(self.num_particles, device=w.device)
+            indices = torch.arange(self.num_particles, device=normalized_w.device)
 
         if self.tracer is not None:
             self.tracer.record(
@@ -254,7 +252,7 @@ class TracedFKD:
 
         if do_resample:
             self.population_rs = rs_candidates[indices]
-            self.product_of_potentials = self.product_of_potentials[indices] * w[indices]
+            self.log_product_of_potentials = (self.log_product_of_potentials + log_w)[indices]
             return latents[indices], population_images[indices]
 
         self.population_rs = rs_candidates

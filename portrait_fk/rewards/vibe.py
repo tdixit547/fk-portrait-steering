@@ -56,7 +56,7 @@ class VibeTextReward:
     def __call__(self, images, prompts=None) -> List[float]:
         e = self.enc.images(images)
         sims = e @ self.t.T  # (N, 2)
-        return ((sims[:, 0] - sims[:, 1]) * 10.0).cpu().tolist()  # x10 -> roughly [-1, 1]
+        return ((sims[:, 0] - sims[:, 1]) * 10.0).cpu().tolist()  # typically -1.6 to 0; only differences between particles matter
 
 
 def _lab_stats(pil_image, size: int = 128) -> np.ndarray:

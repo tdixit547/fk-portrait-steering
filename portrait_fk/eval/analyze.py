@@ -56,7 +56,9 @@ def paired_vs_baseline(df: pd.DataFrame) -> pd.DataFrame:
 def plot_scaling(df: pd.DataFrame, out_dir: str) -> None:
     import matplotlib.pyplot as plt
 
-    df = df.assign(method=np.where(df["cfg_use_smc"].astype(str) == "True", "FK", "best-of-N"))
+    steered = df["cfg_use_smc"].astype(str) == "True"
+    # one line per setting, so different lambdas/potentials/diversity weights are never averaged together
+    df = df.assign(method=np.where(steered, df["config"].str.replace(r"^fk_n\d+_", "FK ", regex=True), "best-of-N"))
     for metric in [m for m in ("selected_identity", "selected_vibe", "selected_pickscore") if m in df.columns]:
         fig, ax = plt.subplots(figsize=(4.5, 3.2))
         for method, sub in df.groupby("method"):

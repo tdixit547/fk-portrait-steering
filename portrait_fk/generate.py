@@ -52,6 +52,9 @@ class SteerConfig:
             resampling_t_end=self.resampling_t_end,
             time_steps=self.time_steps,
             guidance_reward_fn=reward_name,
+            # Start of the running max. The official default of 0 clamps every negative reward to 0,
+            # which silently switches steering off for composite rewards that go negative.
+            reward_min_value=-1e6 if self.potential_type == "max" else 0.0,
             tracer=tracer,
         )
 
