@@ -58,17 +58,23 @@ def patch() -> None:
     _patched = True
 
 
-def load_pipeline(model_id: str = "stable-diffusion-v1-5/stable-diffusion-v1-5", sdxl: bool = False, dtype=None):
+def load_pipeline(
+    model_id: str = "stable-diffusion-v1-5/stable-diffusion-v1-5", sdxl: bool = False, dtype=None, device=None
+):
     """Load an FK-enabled diffusers pipeline with a DDIM scheduler (as in the paper)."""
-    import torch
     from diffusers import DDIMScheduler
 
+    from portrait_fk.device import default_device, default_dtype
+
+    device = device or default_device()
     patch()
     if sdxl:
         from fkd_pipeline_sdxl import FKDStableDiffusionXL as cls
     else:
         from fkd_pipeline_sd import FKDStableDiffusion as cls
 
-    pipe = cls.from_pretrained(model_id, torch_dtype=dtype or torch.float16, safety_checker=None)
+    extra = {} if sdxl else {"safety_checker": None, "requires_safety_checker": False}
+    pipe = cls.from_pretrained(model_id, torch_dtype=dtype or default_dtype(device), **extra)
     pipe.scheduler = DDIMScheduler.from_config(pipe.scheduler.config)
-    return pipe.to("cuda")
+    pipe.set_progress_bar_config(leave=False)
+    return pipe.to(device)

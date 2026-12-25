@@ -25,8 +25,12 @@ def load_faceid_adapter(pipe, scale: float = 0.6):
     return pipe
 
 
-def faceid_embeds(reference_image, dtype=torch.float16, device: str = "cuda", model_name: str = "buffalo_l"):
+def faceid_embeds(reference_image, pipe=None, model_name: str = "buffalo_l"):
     """Returns the `ip_adapter_image_embeds` list the pipeline expects (neg/pos stacked for CFG)."""
+    from portrait_fk.device import default_device, default_dtype
+
+    device = pipe.device if pipe is not None else default_device()
+    dtype = pipe.unet.dtype if pipe is not None else default_dtype(str(device))
     emb = FaceAnalyzer(model_name).embed(reference_image)
     if emb is None:
         raise ValueError("No face detected in the reference image.")

@@ -32,6 +32,44 @@ class FaceAnalyzer:
         return face.normed_embedding.astype(np.float32)
 
 
+class FaceNetAnalyzer:
+    """
+    MTCNN + InceptionResnetV1 (VGGFace2). Different architecture, training set and
+    detector from insightface's ArcFace, so it is used to *evaluate* identity, never to steer.
+    Install with `pip install --no-deps facenet-pytorch` (its torch pin is outdated).
+    """
+
+    _models = None
+
+    def __init__(self):
+        if FaceNetAnalyzer._models is None:
+            import torch
+            from facenet_pytorch import MTCNN, InceptionResnetV1
+
+            # The package's own weights predate torch's zip format, which torch>=2.6 refuses
+            # to load by default. Relax that only while loading these files.
+            original = torch.load
+            torch.load = lambda *a, **k: original(*a, **{**k, "weights_only": False})
+            try:
+                FaceNetAnalyzer._models = (
+                    MTCNN(image_size=160, device="cpu"),
+                    InceptionResnetV1(pretrained="vggface2").eval(),
+                )
+            finally:
+                torch.load = original
+        self.mtcnn, self.net = FaceNetAnalyzer._models
+
+    def embed(self, pil_image) -> Optional[np.ndarray]:
+        import torch
+
+        face = self.mtcnn(pil_image.convert("RGB"))
+        if face is None:
+            return None
+        with torch.no_grad():
+            e = self.net(face.unsqueeze(0))[0].numpy()  # already L2-normalised
+        return e.astype(np.float32)
+
+
 class IdentityReward:
     """
     Cosine similarity between each image's face and a reference face.
@@ -43,7 +81,7 @@ class IdentityReward:
     """
 
     def __init__(self, reference_image, model_name: str = "buffalo_l", no_face_score: float = 0.0):
-        self.analyzer = FaceAnalyzer(model_name)
+        self.analyzer = FaceNetAnalyzer() if model_name == "facenet" else FaceAnalyzer(model_name)
         ref = self.analyzer.embed(reference_image)
         if ref is None:
             raise ValueError("No face detected in the reference image.")

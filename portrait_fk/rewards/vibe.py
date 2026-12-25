@@ -17,18 +17,21 @@ import torch
 class ClipEncoder:
     _cache = {}
 
-    def __init__(self, model_id: str = "openai/clip-vit-large-patch14", device: str = "cuda"):
+    def __init__(self, model_id: str = "openai/clip-vit-large-patch14", device: str = None):
         from transformers import CLIPModel, CLIPProcessor
 
+        from portrait_fk.device import default_device, default_dtype
+
+        device = device or default_device()
         if model_id not in ClipEncoder._cache:
-            model = CLIPModel.from_pretrained(model_id, torch_dtype=torch.float16).eval().to(device)
+            model = CLIPModel.from_pretrained(model_id, torch_dtype=default_dtype(device)).eval().to(device)
             ClipEncoder._cache[model_id] = (model, CLIPProcessor.from_pretrained(model_id))
         self.model, self.processor = ClipEncoder._cache[model_id]
-        self.device = device
+        self.device, self.dtype = device, self.model.dtype
 
     @torch.no_grad()
     def images(self, images) -> torch.Tensor:
-        px = self.processor(images=images, return_tensors="pt")["pixel_values"].to(self.device, torch.float16)
+        px = self.processor(images=images, return_tensors="pt")["pixel_values"].to(self.device, self.dtype)
         e = self.model.get_image_features(pixel_values=px).float()
         return e / e.norm(dim=-1, keepdim=True)
 

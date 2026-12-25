@@ -2,11 +2,9 @@
 Evaluation metrics for a set of final images from one run.
 
 Circularity warning: if a metric uses the same model as a reward term, steering
-will look better than it is (reward hacking). Identity is evaluated with a
-different insightface model than the one used for steering/conditioning
-(buffalo_s vs buffalo_l). That's a different architecture but the same training
-data, so for publishable numbers swap in a truly independent face model
-(e.g. AdaFace or FaceNet). Likewise vibe/diversity use CLIP ViT-B/16 here vs
+will look better than it is (reward hacking). Identity is evaluated with FaceNet
+(VGGFace2) while steering and conditioning use ArcFace. FaceNet cosine values are
+on a different scale from ArcFace ones. Vibe/diversity use CLIP ViT-B/16 here vs
 ViT-L/14 in the reward, and `quality_metric` should be "ImageReward" (or HPS)
 whenever the PickScore quality term is part of the steering reward.
 """
@@ -26,10 +24,10 @@ class Evaluator:
         *,
         reference_face=None,
         vibe_text: Optional[str] = None,
-        identity_model: str = "buffalo_s",
+        identity_model: str = "facenet",
         clip_model: str = "openai/clip-vit-base-patch16",
         quality_metric: str = "PickScore",
-        device: str = "cuda",
+        device: str = None,
     ):
         from portrait_fk import rewards as registry
         from portrait_fk.rewards.diversity import pairwise_mean_similarity
@@ -81,6 +79,14 @@ class Evaluator:
         return m
 
 
-def best_of_n(final_scores: Dict[str, List[float]], key: str = "reward") -> int:
-    """Index of the best final image by a score; used for the best-of-N baseline."""
-    return int(np.argmax(final_scores[key]))
+POPULATION_TERMS = ("diversity",)
+
+
+def select_best(components: Dict[str, List[float]], weights: Dict[str, float]) -> int:
+    """
+    Index of the image a user would be shown. Every method is judged by the same
+    rule: the weighted per-image terms, excluding population terms such as
+    diversity, whose value depends on which method produced the other images.
+    """
+    terms = [k for k in components if k not in POPULATION_TERMS]
+    return int(np.argmax(sum(weights[k] * np.asarray(components[k]) for k in terms)))

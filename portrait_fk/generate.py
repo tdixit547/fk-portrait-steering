@@ -75,7 +75,7 @@ def steer(
 
     n = cfg.num_particles
     torch.manual_seed(seed)  # also seeds torch.multinomial inside resampling
-    generator = torch.Generator("cuda").manual_seed(seed)
+    generator = torch.Generator(pipe.device).manual_seed(seed)
 
     kwargs = {}
     if ip_adapter_image_embeds is not None:

@@ -44,7 +44,9 @@ class RunTracer:
     # set by the reward function so components can be logged next to totals
     component_source: Optional[Callable[[], Dict[str, List[float]]]] = None
 
-    def record(self, *, sampling_idx, images, rewards, weights, ess, resampled, parents):
+    def record(self, *, sampling_idx, images, rewards, weights, ess, resampled, parents, raw_rewards=None):
+        """`rewards` is what the weights use (e.g. the running max); `raw_rewards` is this step's reward_fn output."""
+        raw_rewards = rewards if raw_rewards is None else raw_rewards
         step_no = len(self.steps)
         components = self.component_source() if self.component_source else {}
         thumbs = self._save_thumbs(images, prefix=f"step{step_no:02d}") if images is not None else []
@@ -58,7 +60,8 @@ class RunTracer:
                 "candidates": [
                     {
                         "slot": i,
-                        "reward": float(rewards[i]),
+                        "reward": float(raw_rewards[i]),
+                        "effective_reward": float(rewards[i]),
                         "weight": float(weights[i]),
                         "components": {k: float(v[i]) for k, v in components.items()},
                         "thumb": thumbs[i] if thumbs else None,
@@ -84,6 +87,12 @@ class RunTracer:
             }
             for i in range(len(pil_images))
         ]
+
+    def final_components(self) -> Dict[str, List[float]]:
+        """Unweighted reward terms on the final images, as {term: [value per slot]}."""
+        final = self.meta["final"]
+        keys = [k for k in final[0]["scores"] if k.startswith("reward/")]
+        return {k[len("reward/"):]: [f["scores"][k] for f in final] for k in keys}
 
     def to_dict(self) -> Dict[str, Any]:
         return {"meta": self.meta, "steps": self.steps}
@@ -153,7 +162,7 @@ class TracedFKD:
         reward_fn: Callable[[torch.Tensor], torch.Tensor],
         reward_min_value: float = 0.0,
         latent_to_decode_fn: Callable[[torch.Tensor], torch.Tensor] = lambda x: x,
-        device: torch.device = torch.device("cuda"),
+        device: Optional[torch.device] = None,  # vendored pipelines don't pass one
         tracer: Optional[RunTracer] = None,
         ess_threshold: float = 0.5,
         **kwargs,
@@ -168,7 +177,7 @@ class TracedFKD:
         self.time_steps = time_steps
         self.reward_fn = reward_fn
         self.latent_to_decode_fn = latent_to_decode_fn
-        self.device = device
+        self.device = device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
         self.tracer = tracer
         self.ess_threshold = ess_threshold
 
@@ -194,6 +203,7 @@ class TracedFKD:
 
         population_images = self.latent_to_decode_fn(x0_preds)
         rs_candidates = self.reward_fn(population_images).to(self.device).float()
+        raw_rewards = rs_candidates.tolist()
         is_last = sampling_idx == self.time_steps - 1
 
         pt = self.potential_type
@@ -235,6 +245,7 @@ class TracedFKD:
                 sampling_idx=sampling_idx,
                 images=population_images,
                 rewards=rs_candidates.tolist(),
+                raw_rewards=raw_rewards,
                 weights=normalized_w.tolist(),
                 ess=ess,
                 resampled=do_resample,

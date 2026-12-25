@@ -20,7 +20,7 @@ from dataclasses import asdict, replace
 
 from PIL import Image
 
-from portrait_fk.eval.metrics import Evaluator, best_of_n
+from portrait_fk.eval.metrics import Evaluator, select_best
 from portrait_fk.faceid import faceid_embeds, load_faceid_adapter
 from portrait_fk.generate import SteerConfig, steer
 from portrait_fk.rewards.composite import build_portrait_reward
@@ -72,7 +72,7 @@ def main():
 
     for face_file in faces:
         face = Image.open(os.path.join(args.faces, face_file)).convert("RGB")
-        embeds = None if args.no_faceid else faceid_embeds(face)
+        embeds = None if args.no_faceid else faceid_embeds(face, pipe)
         for p_idx, item in enumerate(prompts):
             evaluator = Evaluator(reference_face=face, vibe_text=item.get("vibe"), quality_metric=args.quality_metric)
             for dw in sorted(set(args.div_weights) | {0.0}):
@@ -92,7 +92,7 @@ def main():
                             ip_adapter_image_embeds=embeds, out_dir=run_dir,
                         )
                         trace = tracer.to_dict()
-                        sel = best_of_n({"reward": [f["scores"]["reward"] for f in trace["meta"]["final"]]})
+                        sel = select_best(tracer.final_components(), reward.weights)
                         metrics = evaluator(images, item["prompt"], trace=trace, select_idx=sel)
                         row = {"run_id": run_id, "face": face_file, "prompt_idx": p_idx, "config": name,
                                "seed": seed, "diversity_weight": dw, "faceid": not args.no_faceid,
