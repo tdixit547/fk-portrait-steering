@@ -14,9 +14,14 @@ import torch
 from portrait_fk.rewards.identity import FaceAnalyzer
 
 
-def load_faceid_adapter(pipe, scale: float = 0.6):
+def load_faceid_adapter(pipe, scale: float = 0.6, state_dict=None):
+    """Load IP-Adapter-FaceID (or a `state_dict` in the same format, for tests) into the pipeline."""
+    from diffusers.utils import USE_PEFT_BACKEND
+
+    if not USE_PEFT_BACKEND:  # diffusers only logs a warning and drops two thirds of the adapter
+        raise ImportError("IP-Adapter-FaceID includes LoRA weights that need peft: pip install 'peft>=0.13,<0.15'")
     pipe.load_ip_adapter(
-        "h94/IP-Adapter-FaceID",
+        state_dict or "h94/IP-Adapter-FaceID",
         subfolder=None,
         weight_name="ip-adapter-faceid_sd15.bin",
         image_encoder_folder=None,

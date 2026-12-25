@@ -1,3 +1,2 @@
 # Only for the learn-user-pref reward (Idefics2-8B + LoRA); needs a GPU and ~35 GB of free disk.
-peft>=0.13,<0.15
 bitsandbytes>=0.44

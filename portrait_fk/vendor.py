@@ -59,9 +59,14 @@ def patch() -> None:
 
 
 def load_pipeline(
-    model_id: str = "stable-diffusion-v1-5/stable-diffusion-v1-5", sdxl: bool = False, dtype=None, device=None
+    model_id: str = "stable-diffusion-v1-5/stable-diffusion-v1-5", sdxl: bool = False, dtype=None, device=None,
+    unet_id: str = None,
 ):
-    """Load an FK-enabled diffusers pipeline with a DDIM scheduler (as in the paper)."""
+    """
+    Load an FK-enabled diffusers pipeline with a DDIM scheduler (as in the paper).
+    `unet_id` swaps in a distilled SD1.x UNet, e.g. "nota-ai/bk-sdm-tiny" for low-memory
+    CPU runs. FaceID adapters only fit the full SD1.5 UNet.
+    """
     from diffusers import DDIMScheduler
 
     from portrait_fk.device import default_device, default_dtype
@@ -74,7 +79,14 @@ def load_pipeline(
         from fkd_pipeline_sd import FKDStableDiffusion as cls
 
     extra = {} if sdxl else {"safety_checker": None, "requires_safety_checker": False}
+    if unet_id:
+        from diffusers import UNet2DConditionModel
+
+        extra["unet"] = UNet2DConditionModel.from_pretrained(
+            unet_id, subfolder="unet", variant="fp16", torch_dtype=dtype or default_dtype(device)
+        )
     pipe = cls.from_pretrained(model_id, torch_dtype=dtype or default_dtype(device), **extra)
     pipe.scheduler = DDIMScheduler.from_config(pipe.scheduler.config)
     pipe.set_progress_bar_config(leave=False)
+    pipe.enable_vae_slicing()  # decode particles one at a time; cuts peak memory
     return pipe.to(device)

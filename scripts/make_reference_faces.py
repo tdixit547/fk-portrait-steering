@@ -29,6 +29,7 @@ def main():
     ap.add_argument("--out", default="data/faces")
     ap.add_argument("--steps", type=int, default=30)
     ap.add_argument("--tries", type=int, default=3, help="seeds per person before giving up")
+    ap.add_argument("--unet", default=None, help="distilled SD1.x UNet, e.g. nota-ai/bk-sdm-tiny")
     args = ap.parse_args()
 
     import numpy as np
@@ -38,7 +39,7 @@ def main():
     from portrait_fk.vendor import load_pipeline
 
     os.makedirs(args.out, exist_ok=True)
-    pipe = load_pipeline()
+    pipe = load_pipeline(unet_id=args.unet)
     fa = FaceAnalyzer("buffalo_l")
     made = 0
     for p_idx, person in enumerate(PEOPLE):

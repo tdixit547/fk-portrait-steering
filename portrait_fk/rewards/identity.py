@@ -17,7 +17,7 @@ class FaceAnalyzer:
 
         key = (model_name, det_size)
         if key not in FaceAnalyzer._cache:
-            app = FaceAnalysis(name=model_name, providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
+            app = FaceAnalysis(name=model_name, allowed_modules=["detection", "recognition"], providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
             app.prepare(ctx_id=0, det_size=(det_size, det_size))
             FaceAnalyzer._cache[key] = app
         self.app = FaceAnalyzer._cache[key]

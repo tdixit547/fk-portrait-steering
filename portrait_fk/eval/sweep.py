@@ -50,6 +50,7 @@ def main():
     ap.add_argument("--faceid-scale", type=float, default=0.6)
     ap.add_argument("--max-faces", type=int, default=None)
     ap.add_argument("--size", type=int, default=None, help="image height/width (default: 512)")
+    ap.add_argument("--unet", default=None, help="distilled SD1.x UNet, e.g. nota-ai/bk-sdm-tiny (needs --no-faceid)")
     ap.add_argument("--max-prompts", type=int, default=None)
     ap.add_argument("--no-quality", action="store_true", help="drop PickScore from reward and eval (saves ~2-4 GB)")
     ap.add_argument("--reward-clip", default="openai/clip-vit-large-patch14",
@@ -57,13 +58,15 @@ def main():
     ap.add_argument("--quality-metric", default="PickScore",
                     help='use "ImageReward" for an eval metric independent of the PickScore reward term')
     args = ap.parse_args()
+    if args.unet and not args.no_faceid:
+        ap.error("--unet needs --no-faceid: FaceID weights only fit the full SD1.5 UNet")
 
     os.makedirs(args.out, exist_ok=True)
     prompts = json.load(open(args.prompts))[: args.max_prompts]
     faces = sorted(f for f in os.listdir(args.faces) if f.lower().endswith((".jpg", ".jpeg", ".png", ".webp")))
     faces = faces[: args.max_faces] if args.max_faces else faces
 
-    pipe = load_pipeline()
+    pipe = load_pipeline(unet_id=args.unet)
     if not args.no_faceid:
         load_faceid_adapter(pipe, scale=args.faceid_scale)
     base = SteerConfig.for_steps(args.time_steps, height=args.size, width=args.size)
