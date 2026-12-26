@@ -22,51 +22,58 @@ class CompositeReward:
     def __call__(self, images, prompts: List[str]) -> List[float]:
         comps = {k: list(fn(images, prompts)) for k, fn in self.terms.items() if self.weights.get(k, 0) != 0}
         self.last_components = comps
-        n = len(images)
-        return [sum(self.weights[k] * v[i] for k, v in comps.items()) for i in range(n)]
+        return self.combine(comps)
+
+    def combine(self, components: Dict[str, List[float]]) -> List[float]:
+        """Weighted total per image from per-term values."""
+        n = len(next(iter(components.values())))
+        return [sum(self.weights[k] * v[i] for k, v in components.items()) for i in range(n)]
 
 
 def build_portrait_reward(
     *,
     reference_face=None,
+    light=None,
     vibe_text: Optional[str] = None,
-    palette_image=None,
     weights: Optional[Dict[str, float]] = None,
     include_quality: bool = True,
     include_personal=None,
     no_face_score: float = 0.0,
-    clip_model: str = "openai/clip-vit-large-patch14",
+    clip_model: str = "openai/clip-vit-base-patch16",
 ) -> CompositeReward:
     """
-    Assemble the composite portrait reward from whichever inputs are given.
-    Default weights are a starting point for a sweep, not tuned values.
-    """
-    from .vibe import ClipEncoder
+    Assemble the portrait reward from whichever inputs are given. `light` is a dict of light
+    readings to aim for, or a photo whose light should be matched (see lighting.py).
 
-    terms, enc = {}, None
+    The terms are on very different scales. The default weights are guesses that put each term's
+    typical spread between about 0.25 and 0.6, good enough for a demo (use lambda around 5).
+    The experiment uses trust.balanced_weights, which measures the spreads instead.
+    """
+    terms = {}
     if reference_face is not None:
         from .identity import IdentityReward
 
         terms["identity"] = IdentityReward(reference_face, no_face_score=no_face_score)
+    if light is not None:
+        from .lighting import LightMeter
+
+        terms["lighting"] = LightMeter(light)
     if vibe_text:
-        from .vibe import VibeTextReward
+        from .vibe import ClipEncoder, VibeTextReward
 
-        enc = enc or ClipEncoder(clip_model)
-        terms["vibe"] = VibeTextReward(vibe_text, encoder=enc)
-    if palette_image is not None:
-        from .vibe import PaletteReward
-
-        terms["palette"] = PaletteReward(palette_image)
+        terms["vibe"] = VibeTextReward(vibe_text, encoder=ClipEncoder(clip_model))
     if include_quality:
         from . import get
 
         terms["quality"] = get("PickScore")
     if include_personal is not None:
         terms["personal"] = include_personal
-    from .diversity import DiversityPenalty
 
-    enc = enc or ClipEncoder(clip_model)
-    terms["diversity"] = DiversityPenalty(encoder=enc)
+    default = {"identity": 10.0, "lighting": 1.0, "vibe": 5.0, "quality": 50.0, "personal": 1.0, "diversity": 10.0}
+    weights = {**default, **(weights or {})}
+    if weights["diversity"] != 0:
+        from .diversity import DiversityPenalty
+        from .vibe import ClipEncoder
 
-    default = {"identity": 1.0, "vibe": 0.5, "palette": 0.3, "quality": 0.5, "personal": 0.5, "diversity": 0.3}
-    return CompositeReward(terms, {k: default[k] for k in terms} | (weights or {}))
+        terms["diversity"] = DiversityPenalty(encoder=ClipEncoder(clip_model))
+    return CompositeReward(terms, {k: weights[k] for k in terms})

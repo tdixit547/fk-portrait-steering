@@ -8,28 +8,40 @@ import numpy as np
 
 
 class FaceAnalyzer:
-    """Thin wrapper over insightface FaceAnalysis; shared by the reward and IP-Adapter-FaceID."""
+    """
+    Thin wrapper over insightface FaceAnalysis; shared by the reward and IP-Adapter-FaceID.
 
+    insightface's usual detector input of 640 pixels misses faces that fill the picture: of 60
+    close-ups it found none, so they would silently score "no likeness". 320 suits portraits.
+    The other sizes are tried only if that finds nothing: 256 for very large faces, 640 for small ones.
+    """
+
+    DET_SIZES = (320, 256, 640)
     _cache = {}
 
-    def __init__(self, model_name: str = "buffalo_l", det_size: int = 640):
+    def __init__(self, model_name: str = "buffalo_l"):
         from insightface.app import FaceAnalysis
 
-        key = (model_name, det_size)
-        if key not in FaceAnalyzer._cache:
+        if model_name not in FaceAnalyzer._cache:
             app = FaceAnalysis(name=model_name, allowed_modules=["detection", "recognition"], providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
-            app.prepare(ctx_id=0, det_size=(det_size, det_size))
-            FaceAnalyzer._cache[key] = app
-        self.app = FaceAnalyzer._cache[key]
+            app.prepare(ctx_id=0, det_size=(self.DET_SIZES[0],) * 2)
+            FaceAnalyzer._cache[model_name] = app
+        self.app = FaceAnalyzer._cache[model_name]
+
+    def faces(self, pil_image) -> list:
+        """insightface's Face objects (bbox, kps, normed_embedding, ...), largest first."""
+        bgr = np.asarray(pil_image.convert("RGB"))[:, :, ::-1]
+        for size in self.DET_SIZES:
+            self.app.det_model.input_size = (size, size)
+            found = self.app.get(bgr)
+            if found:
+                return sorted(found, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]), reverse=True)
+        return []
 
     def embed(self, pil_image) -> Optional[np.ndarray]:
         """L2-normalised 512-d embedding of the largest face, or None if no face is found."""
-        bgr = np.asarray(pil_image.convert("RGB"))[:, :, ::-1]
-        faces = self.app.get(bgr)
-        if not faces:
-            return None
-        face = max(faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
-        return face.normed_embedding.astype(np.float32)
+        found = self.faces(pil_image)
+        return found[0].normed_embedding.astype(np.float32) if found else None
 
 
 class FaceNetAnalyzer:

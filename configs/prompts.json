@@ -1,6 +1,6 @@
 [
-  {"prompt": "a close-up portrait photo of a person, golden hour, 85mm lens", "vibe": "warm golden-hour backlight with soft rim lighting"},
-  {"prompt": "a portrait photo of a person in a rainy neon-lit city street at night", "vibe": "moody cyberpunk neon lighting, teal and magenta"},
-  {"prompt": "a studio headshot of a person, plain background", "vibe": "dramatic low-key Rembrandt lighting, deep shadows"},
-  {"prompt": "a candid portrait of a person in a sunlit cafe", "vibe": "bright airy pastel film look, soft natural window light"}
+  {"prompt": "a close-up portrait photo of a person, golden hour, 85mm lens", "vibe": "warm golden-hour backlight with soft rim lighting", "light": {"warmth": 25, "brightness": 55}},
+  {"prompt": "a portrait photo of a person in a rainy neon-lit city street at night", "vibe": "moody cyberpunk neon lighting, teal and magenta", "light": {"brightness": 30, "colour": 35}},
+  {"prompt": "a studio headshot of a person, plain background", "vibe": "dramatic low-key Rembrandt lighting, deep shadows", "light": {"brightness": 25, "contrast": 25}},
+  {"prompt": "a candid portrait of a person in a sunlit cafe", "vibe": "bright airy pastel film look, soft natural window light", "light": {"brightness": 78, "contrast": 15}}
 ]

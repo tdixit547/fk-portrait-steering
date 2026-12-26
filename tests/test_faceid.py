@@ -7,7 +7,7 @@ import torch
 pytest.importorskip("diffusers")
 pytest.importorskip("peft")
 
-from tests.test_integration import TINY_SD, brightness  # noqa: E402
+from tests.test_integration import brightness, tiny_pipeline  # noqa: E402
 
 RANK, TOKENS = 4, 4
 
@@ -42,12 +42,8 @@ def embeds(seed):
 @pytest.fixture(scope="module")
 def pipe():
     from portrait_fk.faceid import load_faceid_adapter
-    from portrait_fk.vendor import load_pipeline
 
-    try:
-        p = load_pipeline(TINY_SD, device="cpu")
-    except OSError as e:
-        pytest.skip(str(e))
+    p = tiny_pipeline()
     return load_faceid_adapter(p, scale=1.0, state_dict=random_faceid_state_dict(p.unet))
 
 

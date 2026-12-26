@@ -1,94 +1,72 @@
 """
-Evaluation metrics for a set of final images from one run.
+Independent judges, and how the delivered image is chosen.
 
-Circularity warning: if a metric uses the same model as a reward term, steering
-will look better than it is (reward hacking). Identity is evaluated with FaceNet
-(VGGFace2) while steering and conditioning use ArcFace. FaceNet cosine values are
-on a different scale from ArcFace ones. Vibe/diversity use CLIP ViT-B/16 here vs
-ViT-L/14 in the reward, and `quality_metric` should be "ImageReward" (or HPS)
-whenever the PickScore quality term is part of the steering reward.
+If the models that steer also hand out the marks, steering looks better than it is. So:
+
+                 steers with               is marked by
+    likeness     ArcFace                   FaceNet (other architecture, data and face detector)
+    quality      PickScore                 ImageReward (other architecture and preference data)
+    lighting     light meter               the same light meter: it is a measurement, not a learned
+                                           judge that could be fooled
 """
 
 from __future__ import annotations
 
+from math import comb
 from typing import Dict, List, Optional
 
 import numpy as np
 
-from portrait_fk.tracing import lineage_roots
-
-
-class Evaluator:
-    def __init__(
-        self,
-        *,
-        reference_face=None,
-        vibe_text: Optional[str] = None,
-        identity_model: str = "facenet",
-        clip_model: str = "openai/clip-vit-base-patch16",
-        quality_metric: Optional[str] = "PickScore",
-        device: str = None,
-    ):
-        from portrait_fk import rewards as registry
-        from portrait_fk.rewards.diversity import pairwise_mean_similarity
-        from portrait_fk.rewards.vibe import ClipEncoder, VibeTextReward
-
-        self._pairwise = pairwise_mean_similarity
-        self.clip = ClipEncoder(clip_model, device=device)
-        self.quality_name = quality_metric.lower() if quality_metric else None
-        self.quality = registry.get(quality_metric) if quality_metric else None  # cached across instances
-        self.vibe = VibeTextReward(vibe_text, encoder=self.clip) if vibe_text else None
-        self.identity = None
-        if reference_face is not None:
-            from portrait_fk.rewards.identity import IdentityReward
-
-            self.identity = IdentityReward(reference_face, model_name=identity_model, no_face_score=float("nan"))
-
-    def __call__(
-        self, images, prompt: str, trace: Optional[dict] = None, select_idx: Optional[int] = None
-    ) -> Dict[str, float]:
-        """
-        Population metrics over all N images (`*_mean`) plus metrics of the single
-        image a user would be shown (`selected_*`, chosen by the steering reward;
-        for the unsteered baseline this is exactly best-of-N).
-        """
-        prompts = [prompt] * len(images)
-        per_image: Dict[str, np.ndarray] = {}
-        if self.quality is not None:
-            per_image[self.quality_name] = np.array(self.quality(images, prompts))
-        m: Dict[str, float] = {}
-
-        if self.identity is not None:
-            per_image["identity"] = np.array(self.identity(images))
-            m["face_detect_rate"] = float(np.mean(self.identity.last_face_found))
-        if self.vibe is not None:
-            per_image["vibe"] = np.array(self.vibe(images))
-
-        for k, v in per_image.items():
-            m[f"{k}_mean"] = float(np.nanmean(v)) if np.isfinite(v).any() else float("nan")
-            if select_idx is not None:
-                m[f"selected_{k}"] = float(v[select_idx])
-
-        emb = self.clip.images(images)
-        # mean pairwise CLIP cosine similarity: higher = more mode collapse
-        m["clip_pairwise_sim"] = float(self._pairwise(emb).mean().item())
-
-        if trace is not None:
-            roots = lineage_roots(trace)
-            m["unique_lineages"] = float(len(set(roots))) if roots else float(len(images))
-            m["num_resamples"] = float(sum(s["resampled"] for s in trace["steps"]))
-            m["wall_seconds"] = float(trace["meta"].get("wall_seconds", np.nan))
-        return m
-
-
 POPULATION_TERMS = ("diversity",)
 
 
-def select_best(components: Dict[str, List[float]], weights: Dict[str, float]) -> int:
+class Judges:
+    """Marks every image of a run: {"identity", "lighting", "quality", "face_found", "similarity"} -> one value per image."""
+
+    def __init__(self, reference_face, light: Dict[str, float], quality: Optional[str] = "ImageReward"):
+        from portrait_fk import rewards as registry
+        from portrait_fk.rewards.diversity import pairwise_mean_similarity
+        from portrait_fk.rewards.identity import IdentityReward
+        from portrait_fk.rewards.lighting import LightMeter
+        from portrait_fk.rewards.vibe import ClipEncoder
+
+        self.clip = ClipEncoder("openai/clip-vit-base-patch16")
+        self.lighting = LightMeter(light)
+        # an image without a detectable face counts as no likeness at all, instead of being dropped
+        self.identity = IdentityReward(reference_face, model_name="facenet", no_face_score=0.0)
+        self.quality = registry.get(quality) if quality else None
+        self._similarity = pairwise_mean_similarity
+
+    def __call__(self, images, prompt: str) -> Dict[str, List[float]]:
+        marks = {"identity": self.identity(images), "lighting": self.lighting(images)}
+        marks["face_found"] = [float(f) for f in self.identity.last_face_found]
+        if self.quality is not None:
+            marks["quality"] = self.quality(images, [prompt] * len(images))
+        # mean CLIP similarity to the other images of the run: high = near-duplicates
+        marks["similarity"] = self._similarity(self.clip.images(images)).tolist()
+        return marks
+
+
+def total_score(components: Dict[str, List[float]], weights: Dict[str, float]) -> np.ndarray:
     """
-    Index of the image a user would be shown. Every method is judged by the same
-    rule: the weighted per-image terms, excluding population terms such as
-    diversity, whose value depends on which method produced the other images.
+    Per-image steering score. Population terms such as diversity are left out: their value
+    depends on which method made the other images, and a user only sees one image.
     """
-    terms = [k for k in components if k not in POPULATION_TERMS]
-    return int(np.argmax(sum(weights[k] * np.asarray(components[k]) for k in terms)))
+    return sum(weights[k] * np.asarray(v) for k, v in components.items() if k in weights and k not in POPULATION_TERMS)
+
+
+def best_of_k(select, value, k: float) -> float:
+    """
+    Expected `value` of the picked image when k of these images are drawn at random and the one
+    with the highest `select` is kept. Exact, so one pool gives the best-of-N baseline for every
+    N up to its size. A fractional k is interpolated.
+    """
+    value = np.asarray(value, dtype=float)[np.argsort(select)]
+    n = len(value)
+    if not 1 <= k <= n:
+        raise ValueError(f"k={k} needs 1 <= k <= {n}")
+    lo = int(k)
+    if k != lo:
+        return (1 - (k - lo)) * best_of_k(range(n), value, lo) + (k - lo) * best_of_k(range(n), value, lo + 1)
+    # the image with r images ranked below it wins if the other lo-1 draws all come from those r
+    return float(sum(comb(r, lo - 1) * v for r, v in enumerate(value)) / comb(n, lo))

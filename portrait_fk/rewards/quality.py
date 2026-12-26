@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import importlib
+import importlib.util
+import os
+import sys
+import types
 from typing import List
 
 import torch
@@ -33,15 +38,39 @@ class PickScore:
         return scores.float().cpu().tolist()
 
 
+def _image_reward_code():
+    """
+    Import only ImageReward's scoring network. The package's own __init__ also imports a training
+    script and other scorers, whose dependencies clash with ours.
+    """
+    if "ImageReward.ImageReward" not in sys.modules:
+        spec = importlib.util.find_spec("ImageReward")
+        if spec is None:
+            raise ImportError("The quality judge needs: pip install --no-deps -r requirements-judges.txt")
+        root = os.path.dirname(spec.origin)
+        for name, folder in (("ImageReward", root), ("ImageReward.models", os.path.join(root, "models"))):
+            package = types.ModuleType(name)
+            package.__path__ = [folder]
+            sys.modules[name] = package
+    return importlib.import_module("ImageReward.ImageReward")
+
+
 class ImageRewardScorer:
-    """ImageReward (Xu et al. 2023). Optional: `pip install image-reward` (pins old transformers APIs)."""
+    """ImageReward (Xu et al. 2023). Marks quality in the experiment; PickScore is the one that steers."""
 
     def __init__(self, device: str = None):
-        import ImageReward as RM
+        from huggingface_hub import hf_hub_download
 
         from portrait_fk.device import default_device
 
-        self.model = RM.load("ImageReward-v1.0", device=device or default_device())
+        config = hf_hub_download("THUDM/ImageReward", "med_config.json")
+        state = torch.load(hf_hub_download("THUDM/ImageReward", "ImageReward.pt"), map_location="cpu", mmap=True, weights_only=True)
+        device = device or default_device()
+        model = _image_reward_code().ImageReward(med_config=config, device=device)
+        missing = set(model.load_state_dict(state, strict=False).missing_keys) & {n for n, _ in model.named_parameters()}
+        if missing:  # a half-loaded model would still give plausible-looking scores
+            raise RuntimeError(f"ImageReward weights don't fit this version: {len(missing)} tensors missing, e.g. {min(missing)}")
+        self.model = model.to(device).eval()
 
     @torch.no_grad()
     def __call__(self, images, prompts: List[str]) -> List[float]:

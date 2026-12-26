@@ -13,6 +13,6 @@ pillow
 pytest
 scipy
 peft>=0.13,<0.15  # required: FaceID LoRA weights are silently skipped without it
-# plus, for the independent identity metric:  pip install --no-deps facenet-pytorch
-# optional, independent quality metric (may need an older transformers):
-# image-reward
+timm>=1.0  # for ImageReward
+# then the independent judges, whose version pins are outdated:
+#   pip install --no-deps -r requirements-judges.txt

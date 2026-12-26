@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
-# Full GPU experiment: checks, synthetic reference faces, sweeps, analysis, zip.
-# Safe to re-run: finished runs are skipped.
-#   bash scripts/run_experiment.sh [output_dir]     (use a Drive path to survive disconnects)
-#   QUICK=1 bash scripts/run_experiment.sh          (minimal end-to-end check first)
+# The whole experiment on a GPU: checks, reference faces, plain and steered runs, report, zip.
+#
+#   QUICK=1 bash scripts/run_experiment.sh OUT    32 images into OUT_quick: tries every part, predicts the full time
+#   bash scripts/run_experiment.sh OUT            1,536 images; run it again after a disconnect, it continues
+#   EXTRAS=1 bash scripts/run_experiment.sh OUT   afterwards: the diversity penalty, and steering without FaceID
+#
+# Use an OUT folder that survives a disconnect, e.g. on Google Drive.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-OUT="${1:-runs/gpu_sweep}"
+OUT="${1:-runs/main}"
+QUICK="${QUICK:-0}"
+EXTRAS="${EXTRAS:-0}"
+if [ "$QUICK" = 1 ]; then OUT="${OUT}_quick"; fi
 
 python - <<'PY'
 import sys, torch
@@ -15,22 +21,33 @@ print("GPU:", torch.cuda.get_device_name(0))
 PY
 
 [ -d third_party/Fk-Diffusion-Steering ] || bash scripts/setup_vendor.sh
-python -m pytest -q tests
+if [ "$QUICK" = 1 ]; then python -m pytest -q tests/test_tracing.py tests/test_numerics.py tests/test_trust.py tests/test_judges.py; fi
 
-if ! ls data/faces/*.png data/faces/*.jpg >/dev/null 2>&1; then
-  python scripts/make_reference_faces.py --n 4
+# The faces are kept next to the results, so a restart uses the same ones.
+if [ ! -d "$OUT/faces" ]; then
+  rm -rf "$OUT/faces.part"
+  mkdir -p "$OUT/faces.part"
+  OWN="$(find data/faces -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \))"
+  if [ -n "$OWN" ]; then
+    echo "$OWN" | while IFS= read -r f; do cp "$f" "$OUT/faces.part/"; done
+  else
+    if [ "$QUICK" = 1 ]; then N=2; else N=6; fi
+    python scripts/make_reference_faces.py --n "$N" --out "$OUT/faces.part"
+  fi
+  mv "$OUT/faces.part" "$OUT/faces"
 fi
 
-if [ "${QUICK:-0}" = 1 ]; then
-  ARGS=(--particles 4 --lmbdas 10 --div-weights 0 --seeds 0 --max-faces 1 --max-prompts 1)
+experiment() { python -m portrait_fk.eval.experiment --faces "$OUT/faces" "$@"; }
+
+if [ "$QUICK" = 1 ]; then
+  experiment --out "$OUT" --max-faces 2 --max-prompts 1 --seeds 1 --pool 1
+elif [ "$EXTRAS" = 1 ]; then
+  experiment --out "$OUT" --methods official steady trust trust_diverse
+  experiment --out "$OUT/no_faceid" --no-faceid --methods official trust --seeds 2
+  python -m portrait_fk.eval.report "$OUT/no_faceid" > /dev/null
 else
-  ARGS=(--particles 2 4 8 --lmbdas 10 --div-weights 0 0.3 --seeds 0 1 --max-faces 4)
+  experiment --out "$OUT"
 fi
-python -m portrait_fk.eval.sweep --faces data/faces --prompts configs/prompts.json --out "$OUT/faceid" "${ARGS[@]}"
-python -m portrait_fk.eval.analyze "$OUT/faceid/results.csv" | tee "$OUT/faceid/summary.txt"
 
-# Ablation: steering without identity conditioning
-python -m portrait_fk.eval.sweep --faces data/faces --prompts configs/prompts.json --out "$OUT/no_faceid" --no-faceid "${ARGS[@]}"
-python -m portrait_fk.eval.analyze "$OUT/no_faceid/results.csv" | tee "$OUT/no_faceid/summary.txt"
-
-python -c "import shutil,sys; print('zipped', shutil.make_archive('fk_results', 'zip', sys.argv[1]))" "$OUT"
+python -m portrait_fk.eval.report "$OUT"
+python -c "import shutil, sys; print('zipped', shutil.make_archive('fk_results', 'zip', sys.argv[1]))" "$OUT"

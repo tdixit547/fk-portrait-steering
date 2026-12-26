@@ -1,0 +1,5 @@
+# Models that mark the finished images but never steer. Their version pins are outdated, so:
+#   pip install --no-deps -r requirements-judges.txt
+facenet-pytorch==2.6.0  # likeness
+image-reward==1.5  # quality
+fairscale==0.4.13  # imported by image-reward

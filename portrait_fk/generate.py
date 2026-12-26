@@ -10,6 +10,7 @@ import torch
 
 from portrait_fk import rewards as reward_registry
 from portrait_fk.tracing import RunTracer
+from portrait_fk.trust import TrustTable
 
 
 @dataclass
@@ -27,6 +28,9 @@ class SteerConfig:
     # eta > 0 is required: with deterministic DDIM, resampled copies never diverge.
     eta: float = 1.0
     use_smc: bool = True
+    # Beyond the official recipe (see portrait_fk/tracing.py):
+    watch: bool = False  # score previews, never resample
+    ess_target: Optional[float] = None  # steady selection pressure; needs potential_type="diff"
     height: Optional[int] = None  # None = model default (512 for SD1.5)
     width: Optional[int] = None
 
@@ -40,7 +44,7 @@ class SteerConfig:
         )
         return cls(time_steps=time_steps, **{**schedule, **kw})
 
-    def fkd_args(self, reward_name: str, tracer: Optional[RunTracer]) -> dict:
+    def fkd_args(self, reward_name: str, tracer: Optional[RunTracer], **extra) -> dict:
         return dict(
             use_smc=self.use_smc,
             potential_type=self.potential_type,
@@ -56,6 +60,9 @@ class SteerConfig:
             # which silently switches steering off for composite rewards that go negative.
             reward_min_value=-1e6 if self.potential_type == "max" else 0.0,
             tracer=tracer,
+            watch=self.watch,
+            ess_target=self.ess_target,
+            **extra,
         )
 
 
@@ -70,12 +77,16 @@ def steer(
     ip_adapter_image_embeds: Optional[List[torch.Tensor]] = None,
     out_dir: Optional[str] = None,
     final_scorers: Optional[Dict[str, Callable]] = None,
+    trust: Optional[TrustTable] = None,
+    save_images: bool = True,
 ):
     """
     Run one FK-steered generation (or a plain N-sample baseline if cfg.use_smc is False).
 
     Returns (pil_images, tracer). With out_dir set, writes trace.json, per-step
-    thumbnails and final images for the viewer.
+    thumbnails and final images for the viewer. With `trust`, early scores are
+    translated into predicted final scores before particles are compared (needs a
+    CompositeReward, so that each judge can be translated separately).
     """
     if callable(reward):
         reward_registry.register("__run__", reward)
@@ -83,7 +94,7 @@ def steer(
     else:
         reward_name, reward_fn = reward, reward_registry.get(reward)
 
-    tracer = RunTracer(out_dir=out_dir)
+    tracer = RunTracer(out_dir=out_dir, save_images=save_images)
     if hasattr(reward_fn, "last_components"):
         tracer.component_source = lambda: reward_fn.last_components
     tracer.meta.update(prompt=prompt, seed=seed, config=asdict(cfg), reward=reward_name)
@@ -91,6 +102,12 @@ def steer(
     n = cfg.num_particles
     torch.manual_seed(seed)  # also seeds torch.multinomial inside resampling
     generator = torch.Generator(pipe.device).manual_seed(seed)
+
+    trust_args = {}
+    if trust is not None:
+        trust_args = dict(
+            predict_final=lambda step, comps: reward_fn.combine(trust.predict(step, comps)), trust_corr=trust.corr
+        )
 
     kwargs = {}
     if ip_adapter_image_embeds is not None:
@@ -106,11 +123,11 @@ def steer(
         height=cfg.height,
         width=cfg.width,
         generator=generator,
-        fkd_args=cfg.fkd_args(reward_name, tracer),
+        fkd_args=cfg.fkd_args(reward_name, tracer, **trust_args),
         **kwargs,
     )
     images = out.images if hasattr(out, "images") else out[0]
-    tracer.meta["wall_seconds"] = time.time() - t0
+    tracer.meta["wall_seconds"] = time.time() - t0 - tracer.own_seconds
 
     scores = {"reward": list(reward_fn(images, [prompt] * n))}
     if hasattr(reward_fn, "last_components"):

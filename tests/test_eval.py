@@ -1,14 +1,32 @@
-from portrait_fk.eval.metrics import select_best
+"""Marks, best-of-k, and the whole experiment from plan to report in the toy world."""
+
+import csv
+import itertools
+import json
+import os
+
+import numpy as np
+import pytest
+
+from portrait_fk.eval.metrics import best_of_k, total_score
 
 
-def test_selection_ignores_diversity():
-    comps = {"identity": [0.5, 0.6], "diversity": [0.0, -1.0]}
-    assert select_best(comps, {"identity": 1.0, "diversity": 0.3}) == 1
+def test_total_score_ignores_diversity_and_uses_weights():
+    components = {"identity": [0.5, 0.6], "quality": [0.9, 0.1], "diversity": [0.0, -9.0]}
+    assert total_score(components, {"identity": 1.0, "diversity": 0.3}).argmax() == 1
+    assert total_score(components, {"identity": 1.0, "quality": 0.5, "diversity": 0.3}).argmax() == 0
 
 
-def test_selection_uses_weights():
-    comps = {"identity": [0.5, 0.6], "quality": [0.9, 0.1]}
-    assert select_best(comps, {"identity": 1.0, "quality": 0.5}) == 0
+def test_best_of_k_equals_brute_force():
+    rng = np.random.default_rng(0)
+    select, value = rng.normal(size=7), rng.normal(size=7)
+    for k in range(1, 8):
+        draws = [list(c) for c in itertools.combinations(range(7), k)]
+        assert best_of_k(select, value, k) == pytest.approx(np.mean([value[c][select[c].argmax()] for c in draws]))
+    halfway = (best_of_k(select, value, 4) + best_of_k(select, value, 5)) / 2
+    assert best_of_k(select, value, 4.5) == pytest.approx(halfway)
+    with pytest.raises(ValueError):
+        best_of_k(select, value, 8)
 
 
 def test_schedule_scales_with_steps():
@@ -19,18 +37,105 @@ def test_schedule_scales_with_steps():
     assert (c.resampling_t_start, c.resampling_t_end, c.resample_frequency) == (6, 16, 2)
 
 
-def test_paired_difference_recovers_known_effect():
-    import pandas as pd
+def test_noise_differs_between_pairs_but_not_between_methods():
+    from portrait_fk.eval.experiment import noise_seed
 
-    from portrait_fk.eval.analyze import paired_vs_baseline
+    seeds = {noise_seed(f, p, s) for f in ("a", "b") for p in range(3) for s in range(4)}
+    assert len(seeds) == 24  # noise_seed doesn't take the method, so every method gets the same noise
 
-    rows = []
-    for f in range(3):
-        for s in range(2):
-            level = f + 0.1 * s  # large between-face differences that pairing must cancel
-            common = {"face": f, "prompt_idx": 0, "seed": s, "cfg_num_particles": 4}
-            rows.append({**common, "config": "base", "cfg_use_smc": False, "selected_identity": level})
-            rows.append({**common, "config": "fk", "cfg_use_smc": True, "selected_identity": level + 0.2})
-    out = paired_vs_baseline(pd.DataFrame(rows)).iloc[0]
-    assert abs(out["diff"] - 0.2) < 1e-9 and out["n_pairs"] == 3 and out["win_rate"] == 1.0
-    assert abs(out["ci_high"] - out["ci_low"]) < 1e-6
+
+@pytest.fixture(scope="module")
+def toy(tmp_path_factory):
+    """A small but complete experiment: 3 faces x 2 prompts, 2 plain and 2 x 4 steered runs each."""
+    pytest.importorskip("diffusers")
+    from portrait_fk.eval import experiment
+
+    out = str(tmp_path_factory.mktemp("toy"))
+    args = ["--out", out, "--toy", "--max-faces", "3", "--max-prompts", "2", "--pool", "2", "--seeds", "2",
+            "--methods", "official", "steady", "trust", "trust_diverse"]
+    experiment.main(args)
+    return out, args
+
+
+def read(out):
+    with open(os.path.join(out, "images.csv"), newline="") as f:
+        return list(csv.DictReader(f))
+
+
+def test_experiment_makes_every_planned_image(toy):
+    out, _ = toy
+    rows = read(out)
+    assert len(rows) == 3 * 2 * (2 + 2 * 4) * 4
+    assert all(r[f"judge_{k}"] and r[f"steer_{k}"] for r in rows for k in ("identity", "lighting", "quality"))
+    plain = [r for r in rows if r["method"] == "plain"]
+    assert all(r["resamples"] == "0" and r["families"] == "4" for r in plain)
+    assert any(int(r["resamples"]) > 0 for r in rows if r["method"] == "trust")
+
+
+def test_restart_redoes_only_what_is_missing(toy):
+    """After a disconnect: one run lost half its rows, another lost its trace file."""
+    from portrait_fk.eval import experiment
+
+    out, args = toy
+    before = read(out)
+    half, lost = "trust/person0/p0/s0", "steady/person1/p1/s1"
+    torn = [r for r in before if not (r["run_id"] == half and int(r["slot"]) > 1)]
+    with open(os.path.join(out, "images.csv"), "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=experiment.FIELDS)
+        writer.writeheader()
+        writer.writerows(torn)
+    os.remove(os.path.join(out, "runs", lost, "trace.json"))
+    untouched = os.path.join(out, "runs", "trust", "person2", "p1", "s1", "trace.json")
+    stamp = os.stat(untouched).st_mtime_ns
+
+    experiment.main(args)
+    strip = lambda rows: sorted(tuple(r[k] for k in experiment.FIELDS if "seconds" not in k) for r in rows)
+    assert strip(read(out)) == strip(before)  # same images as if nothing had happened
+    assert os.stat(untouched).st_mtime_ns == stamp
+
+
+def test_report_ends_in_numbers(toy):
+    from portrait_fk.eval import report
+
+    out, _ = toy
+    report.main(out)
+    with open(os.path.join(out, "numbers.json")) as f:
+        num = json.load(f)
+    page = open(os.path.join(out, "RESULTS.md"), encoding="utf-8").read()
+    assert "Toy rehearsal" in page and "Too small to conclude anything" in page and "INTERIM" not in page
+    assert num["runs_done"] == num["runs_planned"] == 60 and num["pairs"] == 6
+    main = num["comparisons"]["trust"]["official"]["overall"]
+    assert main["low"] < main["diff"] < main["high"] and main["runs"] == 12 and 0 <= main["win_rate"] <= 1
+    # nearly 1: the sampler leaves a trace of noise after the last preview
+    assert num["trust_curves"]["49"] == pytest.approx({"identity": 1.0, "lighting": 1.0, "quality": 1.0}, abs=0.02)
+    assert num["delivered"]["one plain image"]["overall"] == pytest.approx(0, abs=1e-9)  # that is the zero of the scale
+    for name in ("best_of_k.png", "trust_curves.png", "examples.png"):
+        assert os.path.getsize(os.path.join(out, name)) > 10_000
+
+
+def test_report_marks_unfinished_results(toy, tmp_path):
+    import shutil
+
+    from portrait_fk.eval import report
+
+    out = str(tmp_path / "interim")
+    shutil.copytree(toy[0], out)
+    rows = [r for r in read(out) if r["method"] == "plain" or r["seed"] == "0"]
+    with open(os.path.join(out, "images.csv"), "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+    report.main(out)
+    assert "INTERIM:** 36 of 60" in open(os.path.join(out, "RESULTS.md"), encoding="utf-8").read()
+
+
+def test_comparison_recovers_a_known_effect(toy):
+    """Add exactly 0.5 SD to every trust image and check that the report finds 0.5 more."""
+    from portrait_fk.eval.report import Results
+
+    r = Results(toy[0])
+    before = r.versus("trust", "official", "overall")
+    r.delivered.loc[r.delivered["method"] == "trust", "overall"] += 0.5
+    after = r.versus("trust", "official", "overall")
+    assert after["diff"] - before["diff"] == pytest.approx(0.5)
+    assert after["high"] - after["low"] == pytest.approx(before["high"] - before["low"])

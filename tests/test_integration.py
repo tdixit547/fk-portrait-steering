@@ -14,16 +14,23 @@ pytest.importorskip("diffusers")
 TINY_SD = "hf-internal-testing/tiny-stable-diffusion-torch"
 
 
-@pytest.fixture(scope="module")
-def pipe():
+def tiny_pipeline():
+    """A tiny Stable Diffusion with random weights, set to very small pictures to keep the tests fast."""
     from portrait_fk.vendor import load_pipeline
 
     try:
-        return load_pipeline(TINY_SD, device="cpu")
+        p = load_pipeline(TINY_SD, device="cpu")
     except FileNotFoundError as e:  # vendored repo missing
         pytest.skip(str(e))
     except OSError as e:  # offline
         pytest.skip(f"cannot download {TINY_SD}: {e}")
+    p.unet.register_to_config(sample_size=16)
+    return p
+
+
+@pytest.fixture(scope="module")
+def pipe():
+    return tiny_pipeline()
 
 
 def brightness(images, prompts):

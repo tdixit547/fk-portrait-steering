@@ -26,6 +26,10 @@
   #tree { position: relative; }
   svg#edges { position: absolute; inset: 0; pointer-events: none; overflow: visible; }
   .col { position: absolute; top: 0; text-align: center; font-size: 12px; color: var(--muted); }
+  .trust { display: grid; grid-template-columns: 1fr 40px; gap: 1px 5px; align-items: center; margin-top: 5px; font-size: 10px; line-height: 12px; text-align: left; }
+  .trust i { display: block; height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--muted) 25%, transparent); overflow: hidden; }
+  .trust i::before { content: ""; display: block; height: 100%; width: var(--t); background: var(--ink); }
+  .legend .bar { width: 22px; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--ink) 60%, color-mix(in srgb, var(--muted) 25%, transparent) 60%); display: inline-block; }
   .node { position: absolute; border-radius: 6px; border: 2px solid var(--survive); overflow: hidden; cursor: pointer; background: var(--panel); }
   .node img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .node.pruned { border-color: var(--pruned); opacity: .35; }
@@ -60,6 +64,7 @@
     <span><i class="sw" style="border-color:var(--survive)"></i>survived</span>
     <span><i class="sw" style="border-color:var(--pruned)"></i>pruned</span>
     <span><i class="sw" style="border-color:var(--hl)"></i>lineage</span>
+    <span id="trustkey" hidden><i class="bar"></i>how far each judge is believed at that step</span>
   </span>
   <label class="btn"><input id="fit" type="checkbox" checked> Fit to width</label>
   <span class="meta" id="meta"></span>
@@ -71,6 +76,7 @@
       <code>python -m http.server</code> and open <code>viewer/?run=../runs/demo</code>.
       <br><br>Columns are resampling steps. Each node is a particle's predicted clean image at that step.
       Lines show which particle each survivor was copied from. Hover a final image to trace its ancestry.
+      With trust steering, the bars above a column show how well each judge's early scores predict its final ones.
     </div>
     <div id="tree"><svg id="edges"></svg></div>
   </div>
@@ -80,7 +86,8 @@
 let lastTrace = null;
 document.getElementById('fit').addEventListener('change', () => lastTrace && render(lastTrace));
 addEventListener('resize', () => lastTrace && render(lastTrace));
-const NODE = 88, GAP_X = 70, GAP_Y = 14, HEAD = 34;
+const NODE = 88, GAP_X = 70, GAP_Y = 14;
+const JUDGE = { identity: "likeness", lighting: "lighting" };  // shown under these names
 let files = null;  // Map of relative path -> object URL when loaded from a folder
 let base = "";
 
@@ -114,9 +121,12 @@ function render(trace) {
   const steps = trace.steps, finals = trace.meta.final || [];
   const n = steps.length ? steps[0].candidates.length : finals.length;
   const m = trace.meta, c = m.config || {};
+  const judges = Object.keys(steps.find(s => s.trust)?.trust || {});
+  const HEAD = 36 + (judges.length ? 13 * judges.length + 10 : 0);
+  document.getElementById("trustkey").hidden = !judges.length;
+  const rule = c.watch ? "watching only" : c.ess_target ? `steady pressure, ESS ${c.ess_target}` : `λ=${c.lmbda ?? m.lmbda} · ${c.potential_type ?? m.potential_type}`;
   document.getElementById("meta").textContent =
-    `"${m.prompt || ""}" · N=${n} · λ=${c.lmbda ?? m.lmbda} · ${c.potential_type ?? m.potential_type}` +
-    ` · ${steps.filter(s => s.resampled).length}/${steps.length} resampled`;
+    `"${m.prompt || ""}" · N=${n} · ${rule} · ${steps.filter(s => s.resampled).length}/${steps.length} resampled`;
   document.getElementById("empty").style.display = "none";
 
   const tree = document.getElementById("tree"), svg = document.getElementById("edges");
@@ -136,7 +146,7 @@ function render(trace) {
   const nodes = {}, edges = [];
 
   steps.forEach((s, si) => {
-    addHeader(si, `step ${s.sampling_idx}`, `ESS ${s.ess?.toFixed(1)}${s.resampled ? " ↻" : ""}`);
+    addHeader(si, `step ${s.sampling_idx}`, `ESS ${s.ess?.toFixed(1)}${s.resampled ? " ↻" : ""}`, s.trust);
     s.candidates.forEach((cand, i) => {
       const el = addNode(si, i, url(cand.thumb), kids[si][i] === 0, kids[si][i] > 1 ? "×" + kids[si][i] : null, cand.reward);
       el.onmouseenter = () => { showInfo(`step ${s.sampling_idx}, slot ${i}`, cand); highlight(si, i); };
@@ -179,10 +189,14 @@ function render(trace) {
     }
   }
 
-  function addHeader(si, a, b) {
+  function addHeader(si, a, b, trust) {
     const d = document.createElement("div");
     d.className = "col"; d.style.left = X(si) + "px"; d.style.width = NODE + "px";
     d.innerHTML = `<div>${a}</div><div>${b}</div>`;
+    if (trust) d.innerHTML += `<div class="trust">` + judges.map(k => {
+      const v = Math.max(0, Math.min(1, trust[k] ?? 0));
+      return `<span>${JUDGE[k] || k}</span><i style="--t:${100 * v}%" title="${JUDGE[k] || k}: early scores agree ${v.toFixed(2)} with final ones"></i>`;
+    }).join("") + `</div>`;
     tree.appendChild(d);
   }
   function addNode(si, i, src, pruned, badge, reward) {

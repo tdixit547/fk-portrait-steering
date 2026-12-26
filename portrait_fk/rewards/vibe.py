@@ -1,16 +1,14 @@
 """
-Lighting / colour "vibe" alignment. Two independent signals:
+CLIP image/text encoder, and a reward for matching a text description of a "vibe".
 
-  - VibeTextReward:   CLIP similarity to a text description ("warm golden-hour rim light").
-  - PaletteReward:    distance between LAB colour statistics and a reference image.
-                      Non-differentiable on purpose; FK doesn't need gradients.
+Don't use VibeTextReward as a lighting judge: see lighting.py for what went wrong. It is kept
+for looks that can't be read off the pixels, such as "film noir" or "90s snapshot".
 """
 
 from __future__ import annotations
 
 from typing import List
 
-import numpy as np
 import torch
 
 
@@ -57,22 +55,3 @@ class VibeTextReward:
         e = self.enc.images(images)
         sims = e @ self.t.T  # (N, 2)
         return ((sims[:, 0] - sims[:, 1]) * 10.0).cpu().tolist()  # typically -1.6 to 0; only differences between particles matter
-
-
-def _lab_stats(pil_image, size: int = 128) -> np.ndarray:
-    from skimage.color import rgb2lab
-
-    rgb = np.asarray(pil_image.convert("RGB").resize((size, size))) / 255.0
-    lab = rgb2lab(rgb).reshape(-1, 3)
-    return np.concatenate([lab.mean(0), lab.std(0)])
-
-
-class PaletteReward:
-    """exp(-d / scale), where d = distance between LAB mean/std vectors (Reinhard colour-transfer stats)."""
-
-    def __init__(self, reference_image, scale: float = 25.0):
-        self.ref = _lab_stats(reference_image)
-        self.scale = scale
-
-    def __call__(self, images, prompts=None) -> List[float]:
-        return [float(np.exp(-np.linalg.norm(_lab_stats(im) - self.ref) / self.scale)) for im in images]
