@@ -119,7 +119,7 @@ def steer(
     generator = torch.Generator(pipe.device).manual_seed(seed)
 
     # the toy world's latents aren't images, so it brings its own idea of coarse; a slow machine can bring a quicker decoder
-    beyond = {"coarse": getattr(pipe, "coarse", coarse), "preview": getattr(pipe, "preview", None)}
+    beyond = {"device": pipe.device, "coarse": getattr(pipe, "coarse", coarse), "preview": getattr(pipe, "preview", None)}
     if parts is not None and trust is None:
         raise ValueError("parts needs trust: the two parts are compared on predicted final scores")
     if given_light is not None and parts is None:

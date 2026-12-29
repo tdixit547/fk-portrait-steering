@@ -87,3 +87,12 @@ def test_same_seed_is_deterministic(pipe):
     b, tb = steer(pipe, "a photo", brightness, cfg, seed=3, negative_prompt=None)
     assert [s["parents"] for s in ta.steps] == [s["parents"] for s in tb.steps]
     assert np.array_equal(np.asarray(a[0]), np.asarray(b[0]))
+
+
+def test_steering_happens_where_the_model_is(pipe, monkeypatch):
+    """A model on the CPU has to be steered there, also on a computer with a graphics card."""
+    from portrait_fk.generate import SteerConfig, steer
+
+    monkeypatch.setattr("torch.cuda.is_available", lambda: True)
+    cfg = SteerConfig.for_steps(5, num_particles=3, lmbda=50.0, adaptive_resampling=False)
+    assert len(steer(pipe, "a photo", brightness, cfg, negative_prompt=None)[0]) == 3

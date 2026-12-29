@@ -33,6 +33,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from typing import Dict, List
 
+from portrait_fk.faceid import about
 from portrait_fk.generate import SteerConfig, steer
 from portrait_fk.parts import CUTS, PartTable, best_cut
 from portrait_fk.tracing import final_components, lineage_roots, load_trace
@@ -84,8 +85,9 @@ class RealWorld:
         self.laptop, self.quality_judge = laptop, quality_judge
         self.steering_quality = "Aesthetic" if laptop else "PickScore"
         self._embeds = {}
-        from portrait_fk.faceid import faceid_embeds, load_faceid_adapter
+        from portrait_fk.faceid import faceid_embeds, load_faceid_adapter, who_is_who
 
+        self.people = who_is_who(faces_dir)
         if laptop:
             from portrait_fk.laptop import load_laptop_pipeline
 
@@ -203,7 +205,7 @@ def main(argv=None):
 
     os.makedirs(args.out, exist_ok=True)
     with open(os.path.join(args.out, "plan.json"), "w") as f:
-        json.dump({**vars(args), "faces_dir": args.faces, "faces": world.faces, "prompts": world.prompts, "runs": len(todo)}, f, indent=2)
+        json.dump({**vars(args), "faces_dir": args.faces, "faces": world.faces, "people": world.people, "prompts": world.prompts, "runs": len(todo)}, f, indent=2)
     os.makedirs(os.path.join(args.out, "targets"), exist_ok=True)
     for face, p_idx in example_pairs(world.faces, world.prompts):
         picture = world.target_picture(face, p_idx)
@@ -236,7 +238,7 @@ def main(argv=None):
                 reward = world.reward(face, p_idx, known.weights({**IMPORTANCE, **extra}))
             # The toy world makes hundreds of runs in a minute, so it keeps only the pictures the report shows.
             keep_images = not world.toy or (seed % 1000 == 0 and (face, p_idx) in example_pairs(world.faces, world.prompts))
-            prompt = world.prompts[p_idx]["prompt"]
+            prompt = about(world.prompts[p_idx]["prompt"], world.people.get(face))
             if args.laptop:
                 wait_for_mains()
             if not world.toy:

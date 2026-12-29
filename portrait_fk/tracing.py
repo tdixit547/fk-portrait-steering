@@ -206,7 +206,7 @@ class TracedFKD:
         reward_min_value: float = 0.0,
         latent_to_decode_fn: Callable[[torch.Tensor], torch.Tensor] = lambda x: x,
         preview: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,  # a quicker decoder for the checks
-        device: Optional[torch.device] = None,  # vendored pipelines don't pass one
+        device: Optional[torch.device] = None,  # where the latents are; the vendored pipelines don't say
         tracer: Optional[RunTracer] = None,
         ess_threshold: float = 0.5,
         watch: bool = False,

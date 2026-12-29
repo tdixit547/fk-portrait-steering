@@ -142,15 +142,15 @@ bash scripts/run_laptop.sh runs/laptop             # 576 real portraits in about
 
 If no faces are given, synthetic ones are generated, so no real person's photo is needed.
 
-**A portrait of one person**, steered by what the experiment measured. Choose one of the four looks, or give any picture: it becomes the second parent, so the portrait gets its light. The photos stay on your computer.
+**A portrait of one person**, steered by what the experiment measured. Choose one of the four looks, or give any picture: it becomes the second parent, so the portrait gets its light. Say in a few words who it is: the photo passes on the face, but hardly the hair or the age. The photos stay on your computer.
 
 ![One person in the light of two pictures](docs/light_from_a_picture.jpg)
 
 *An invented person in the light of two photos: a rocket at dusk (SpaceX, public domain) and a cup of coffee (Rachel Michetti, CC0).*
 
 ```bash
-python -m portrait_fk.studio me.jpg --look "golden hour" --laptop       # about 3 minutes
-python -m portrait_fk.studio me.jpg --light-from sunset.jpg --laptop
+python -m portrait_fk.studio me.jpg --person "a man with a beard" --look "golden hour" --laptop       # about 3 minutes
+python -m portrait_fk.studio me.jpg --person "a man with a beard" --light-from sunset.jpg --laptop
 ```
 
 **Without downloading any models** (after one of the setups above): the tests, the toy world (two minutes) and the viewer.
@@ -168,7 +168,7 @@ python -m http.server              # then open http://localhost:8000/viewer/?run
 
 ## The experiment
 
-6 synthetic faces x 4 looks (golden hour, neon night, dark studio, sunlit cafe), 4 images per run. Each method adds one thing to the one before:
+6 synthetic faces x 4 looks (golden hour, neon night, dark studio, sunlit cafe), 4 images per run. The prompt says in a few words who it is ("a middle-aged white woman with short grey hair"). Each method adds one thing to the one before:
 
 | Method | What it is |
 |---|---|
@@ -224,6 +224,7 @@ scripts/               setup and run scripts for a GPU and for a laptop, two_par
 | Images without a detectable face were left out of the averages | they count as zero likeness, and their share is reported |
 | The same seed for every face and prompt makes "independent" comparisons share their luck | noise differs per face and prompt, and is identical between methods |
 | FaceID's LoRA weights are silently skipped without `peft` | loading stops with an error |
+| FaceID passes on a face, but hardly the hair, the age, or whether it is a man or a woman. The portraits of a grey-haired woman showed a young man, and steering can only choose among what is there | the prompt says who it is (`people.json` next to the photos), and FaceID works at full strength. FaceNet's likeness in 8 runs with the same noise: 0.47 before, 0.78 after |
 | Copies of one image never separate when sampling is deterministic | DDIM with `eta=1`, as in the paper |
 | Prompts that begin with the light ("neon portrait") often gave no person at all in the small model | prompts name the person first, then the light |
 | Light handed over at 30% of the way also changed hair, clothes and face | it is remembered from the first check on and handed over at 60% |

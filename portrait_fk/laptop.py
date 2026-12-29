@@ -119,7 +119,8 @@ def convert(width: int, height: int, folder: str) -> None:
     with torch.device("meta"):  # only the layer names are needed, not 3.4 GB of weights
         sd15 = UNet2DConditionModel.from_config(UNet2DConditionModel.load_config(SD15, subfolder="unet"))
     adapter = torch.load(hf_hub_download("h94/IP-Adapter-FaceID", "ip-adapter-faceid_sd15.bin"), map_location="cpu", weights_only=True)
-    load_faceid_adapter(pipe, state_dict=fit_adapter(adapter, list(pipe.unet.attn_processors), list(sd15.attn_processors)))
+    # 0.6: what the laptop numbers in the README were measured with
+    load_faceid_adapter(pipe, scale=0.6, state_dict=fit_adapter(adapter, list(pipe.unet.attn_processors), list(sd15.attn_processors)))
     save_torch("unet", pipe.unet, lambda unet, latents, t, text, face: unet(
         latents, t, encoder_hidden_states=text, added_cond_kwargs={"image_embeds": [face]}, return_dict=False)[0])
 

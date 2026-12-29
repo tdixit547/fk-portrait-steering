@@ -44,6 +44,7 @@ def main(argv=None) -> str:
     ap.add_argument("photo", help="one clear face")
     ap.add_argument("--look", choices=looks, help="default: golden hour, or a neutral scene with --light-from")
     ap.add_argument("--light-from", help="any picture: the portrait gets its light, instead of the look's own light")
+    ap.add_argument("--person", help='who it is in a few words, e.g. "a woman with short grey hair": the photo passes on the face, but hardly the hair or the age')
     ap.add_argument("--prompt", help="your own scene, instead of the look's")
     ap.add_argument("--laptop", action="store_true", help="the smaller model on an Intel graphics chip")
     ap.add_argument("--calibration", help="calibration.json from the results folder of an experiment with the same model")
@@ -60,7 +61,7 @@ def main(argv=None) -> str:
 
     from PIL import Image, ImageOps
 
-    from portrait_fk.faceid import faceid_embeds, load_faceid_adapter
+    from portrait_fk.faceid import about, faceid_embeds, load_faceid_adapter
     from portrait_fk.rewards.composite import build_portrait_reward
 
     # phones store some photos lying on their side, with a note about which way is up
@@ -77,7 +78,7 @@ def main(argv=None) -> str:
 
     stem = lambda path: os.path.splitext(os.path.basename(path))[0]
     out = args.out or os.path.join("runs", "studio", f"{stem(args.photo)}_{(args.look or stem(args.light_from)).replace(' ', '_')}_{args.seed}")
-    prompt = args.prompt or (looks[args.look]["prompt"] if args.look else NEUTRAL)
+    prompt = about(args.prompt or (looks[args.look]["prompt"] if args.look else NEUTRAL), args.person)
     reward = build_portrait_reward(reference_face=face, light=light, quality=known["quality"], weights={**known["weights"], "diversity": 0})
     cfg = SteerConfig.for_steps(known["time_steps"], num_particles=4, **METHODS["two_parents"], **getattr(pipe, "size", {}))
     images, tracer = steer(pipe, prompt, reward, cfg, seed=args.seed, trust=TrustTable.from_dict(known["trust"]),

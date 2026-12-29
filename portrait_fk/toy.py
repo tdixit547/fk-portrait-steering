@@ -95,7 +95,7 @@ class ToyPipe:
         fkd = None
         if fkd_args and fkd_args["use_smc"]:
             fkd = TracedFKD(
-                latent_to_decode_fn=decode, device=self.device,
+                latent_to_decode_fn=decode,
                 reward_fn=lambda _: torch.tensor(get_reward_function(fkd_args["guidance_reward_fn"], seen, prompt)),
                 **fkd_args,
             )
@@ -118,6 +118,7 @@ class ToyWorld:
     def __init__(self, n_faces: int = 6, n_prompts: int = 4, caution: float = 0.0, leak: float = 0.0):
         self.faces = [f"person{i}" for i in range(n_faces)]
         self.prompts = [{"name": f"light {j}", "prompt": f"toy portrait, lighting {j}"} for j in range(n_prompts)]
+        self.people: Dict[str, str] = {}  # no words needed
         self.pipe, self.caution = ToyPipe(leak), caution
 
     def embeds(self, face):

@@ -33,6 +33,7 @@ if [ ! -d "$OUT/faces" ]; then
   OWN="$(find data/faces -type f \( -iname '*.png' -o -iname '*.jpg' -o -iname '*.jpeg' -o -iname '*.webp' \))"
   if [ -n "$OWN" ]; then
     echo "$OWN" | while IFS= read -r f; do cp "$f" "$OUT/faces.part/"; done
+    if [ -f data/faces/people.json ]; then cp data/faces/people.json "$OUT/faces.part/"; fi
   else
     if [ "$QUICK" = 1 ]; then N=2; else N=6; fi
     python scripts/make_reference_faces.py --n "$N" --out "$OUT/faces.part"

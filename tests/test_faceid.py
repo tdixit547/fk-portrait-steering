@@ -1,5 +1,7 @@
 """FaceID adapter wiring on the tiny SD model, using random weights in the real checkpoint's format."""
 
+import json
+
 import numpy as np
 import pytest
 import torch
@@ -79,3 +81,21 @@ def test_face_embedding_conditions_every_particle(pipe):
     a, again, b = run(embeds(1)), run(embeds(1)), run(embeds(2))
     assert np.array_equal(a, again)
     assert all(np.abs(a[i] - b[i]).max() > 0 for i in range(3))  # a different face changes all images
+
+
+def test_a_few_words_about_the_person(tmp_path):
+    from portrait_fk.faceid import about, who_is_who
+
+    assert who_is_who(tmp_path) == {}
+    (tmp_path / "anna.jpg").touch()
+    (tmp_path / "people.json").write_text('{"anna": "a woman with short grey hair"}')
+    people = who_is_who(tmp_path)
+    assert about("a photo of a person in a jacket", people["anna"]) == "a photo of a woman with short grey hair in a jacket"
+    assert about("a photo of a person", people.get("ben")) == "a photo of a person"
+    with pytest.raises(ValueError, match="a woman with short grey hair"):  # the words must not get lost silently
+        about("a photo of Anna", people["anna"])
+    (tmp_path / "people.json").write_text('{"ana": "a woman"}')
+    with pytest.raises(ValueError, match="ana"):
+        who_is_who(tmp_path)
+    with open("configs/prompts.json") as f:
+        assert all("a person" in look["prompt"] for look in json.load(f))

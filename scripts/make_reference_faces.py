@@ -1,13 +1,15 @@
 """
 Generate synthetic reference faces with plain SD1.5 (no real people, so no consent
 or licensing issues). An image is kept only if insightface finds exactly one reasonably large
-face and FaceNet, the independent likeness judge, finds it too.
+face and FaceNet, the independent likeness judge, finds it too. people.json says who is who; the
+experiment's prompts use it.
 
     python scripts/make_reference_faces.py --n 6 --out data/faces
     python scripts/make_reference_faces.py --laptop     # no NVIDIA GPU needed, see portrait_fk/laptop.py
 """
 
 import argparse
+import json
 import os
 import sys
 
@@ -51,9 +53,9 @@ def main():
 
         pipe = load_pipeline(unet_id=args.unet)
     fa, facenet = FaceAnalyzer("buffalo_l"), FaceNetAnalyzer()
-    made = 0
+    people = {}
     for p_idx, person in enumerate(PEOPLE):
-        if made >= args.n:
+        if len(people) >= args.n:
             break
         for seed in range(args.tries):
             g = torch.Generator(pipe.device).manual_seed(1000 * p_idx + seed)
@@ -74,11 +76,13 @@ def main():
                 path = os.path.join(args.out, f"synthetic_{p_idx:02d}.png")
                 img.save(path)
                 print("saved", path, "det_score", round(float(faces[0].det_score), 3), flush=True)
-                made += 1
+                people[f"synthetic_{p_idx:02d}"] = person
                 break
             print(f"rejected {person!r} seed {seed}: {problem}", flush=True)
-    print(f"{made} of {args.n} reference faces in {args.out}")
-    if made < 2:
+    with open(os.path.join(args.out, "people.json"), "w") as f:
+        json.dump(people, f, indent=1)
+    print(f"{len(people)} of {args.n} reference faces in {args.out}")
+    if len(people) < 2:
         sys.exit("The experiment needs at least 2 faces.")
 
 

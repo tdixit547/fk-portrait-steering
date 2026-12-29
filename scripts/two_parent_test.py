@@ -34,6 +34,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 from portrait_fk.eval.experiment import IMPORTANCE, RealWorld, example_pairs, watched  # noqa: E402
 from portrait_fk.eval.report import NAMES, picture_grid  # noqa: E402
+from portrait_fk.faceid import about  # noqa: E402
 from portrait_fk.generate import SteerConfig, signal_after, steer  # noqa: E402
 from portrait_fk.parts import SWAP_FROM, Unfinished, fit_parts, mix, share_and_cost  # noqa: E402
 from portrait_fk.tracing import final_components, load_trace  # noqa: E402
@@ -63,7 +64,7 @@ def plain_runs(args, pairs, result, n):
         if os.path.exists(os.path.join(folder, result)):
             continue
         pause()
-        prompt, seed = world.prompts[p]["prompt"], zlib.crc32(f"family/{face}/{p}".encode())
+        prompt, seed = about(world.prompts[p]["prompt"], world.people.get(face)), zlib.crc32(f"family/{face}/{p}".encode())
         reward = world.reward(face, p, {k: 1.0 for k in IMPORTANCE})
         unfinished, original = {}, sched.step
 

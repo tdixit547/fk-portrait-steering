@@ -72,6 +72,7 @@ def small_world(pipe, monkeypatch, tmp_path):
     faces.mkdir()
     for i in range(2):
         Image.fromarray(np.random.default_rng(i).integers(0, 255, (64, 64, 3), dtype=np.uint8)).save(faces / f"face{i}.png")
+    (faces / "people.json").write_text('{"face0": "a woman with short grey hair"}')
     return tmp_path, str(faces)
 
 
@@ -90,6 +91,8 @@ def test_real_experiment_from_faces_to_report(small_world, pipe, capsys):
     assert all(r[f"{who}_{k}"] not in ("", "nan") for r in rows for who in ("steer", "judge") for k in ("identity", "lighting", "quality"))
     assert all(0 < float(r["check_seconds"]) < float(r["wall_seconds"]) for r in rows)
     assert os.path.exists(os.path.join(out, "runs", "two_parents", "face1", "p0", "s0", "final", "03.png"))
+    asked = [json.load(open(os.path.join(out, "runs", "two_parents", f"face{i}", "p0", "s0", "trace.json")))["meta"]["prompt"] for i in range(2)]
+    assert "photo of a woman with short grey hair in a jacket" in asked[0] and "photo of a person in a jacket" in asked[1]
 
     num = report.main(out)
     page = open(os.path.join(out, "RESULTS.md"), encoding="utf-8").read()

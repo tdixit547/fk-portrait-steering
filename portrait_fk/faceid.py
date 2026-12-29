@@ -9,13 +9,43 @@ then picks/refines among them.
 
 from __future__ import annotations
 
+import json
+import os
+from typing import Dict, Optional
+
 import torch
 
 from portrait_fk.rewards.identity import FaceAnalyzer
 
 
-def load_faceid_adapter(pipe, scale: float = 0.6, state_dict=None):
-    """Load IP-Adapter-FaceID (or a `state_dict` in the same format, for tests) into the pipeline."""
+def who_is_who(faces_dir: str) -> Dict[str, str]:
+    """
+    FaceID passes on a face, but hardly the hair, the age, or whether it is a man or a woman. people.json, next to
+    the pictures, can say so in a few words: {"me": "a woman with short grey hair"} for me.jpg.
+    """
+    path = os.path.join(faces_dir, "people.json")
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as f:
+        people = json.load(f)
+    unknown = set(people) - {os.path.splitext(f)[0] for f in os.listdir(faces_dir)}
+    if unknown:
+        raise ValueError(f"{path} describes {sorted(unknown)}, but there is no picture with that name")
+    return people
+
+
+def about(prompt: str, who: Optional[str]) -> str:
+    """The prompt with a few words about the person in place of "a person"."""
+    if who and "a person" not in prompt:
+        raise ValueError(f'Say "a person" in the prompt where {who!r} belongs: {prompt}')
+    return prompt.replace("a person", who, 1) if who else prompt
+
+
+def load_faceid_adapter(pipe, scale: float = 1.0, state_dict=None):
+    """
+    Load IP-Adapter-FaceID (or a `state_dict` in the same format, for tests) into the pipeline.
+    Full strength, as its authors use it. At 0.6, the example value in the diffusers manual, portraits look less like the person.
+    """
     from diffusers.utils import USE_PEFT_BACKEND
 
     if not USE_PEFT_BACKEND:  # diffusers only logs a warning and drops two thirds of the adapter
