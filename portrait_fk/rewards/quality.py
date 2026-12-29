@@ -38,6 +38,25 @@ class PickScore:
         return scores.float().cpu().tolist()
 
 
+class AestheticScore:
+    """
+    LAION's first aesthetic predictor: one linear layer on CLIP ViT-B/16, trained on people's ratings
+    of pictures, about 1 (poor) to 10. Weaker than PickScore but small enough for a laptop.
+    """
+
+    URL = "https://raw.githubusercontent.com/LAION-AI/aesthetic-predictor/main/sa_0_4_vit_b_16_linear.pth"
+
+    def __init__(self):
+        from portrait_fk.rewards.vibe import ClipEncoder
+
+        self.encoder = ClipEncoder("openai/clip-vit-base-patch16")
+        head = torch.hub.load_state_dict_from_url(self.URL, map_location="cpu", weights_only=True)
+        self.weight, self.bias = head["weight"][0].float(), head["bias"].float()
+
+    def __call__(self, images, prompts=None) -> List[float]:
+        return (self.encoder.images(images).cpu() @ self.weight + self.bias).tolist()
+
+
 def _image_reward_code():
     """
     Import only ImageReward's scoring network. The package's own __init__ also imports a training
@@ -59,6 +78,7 @@ class ImageRewardScorer:
     """ImageReward (Xu et al. 2023). Marks quality in the experiment; PickScore is the one that steers."""
 
     def __init__(self, device: str = None):
+        from accelerate import init_empty_weights
         from huggingface_hub import hf_hub_download
 
         from portrait_fk.device import default_device
@@ -66,8 +86,9 @@ class ImageRewardScorer:
         config = hf_hub_download("THUDM/ImageReward", "med_config.json")
         state = torch.load(hf_hub_download("THUDM/ImageReward", "ImageReward.pt"), map_location="cpu", mmap=True, weights_only=True)
         device = device or default_device()
-        model = _image_reward_code().ImageReward(med_config=config, device=device)
-        missing = set(model.load_state_dict(state, strict=False).missing_keys) & {n for n, _ in model.named_parameters()}
+        with init_empty_weights():  # an empty shell that takes over the loaded weights, so the 1.8 GB aren't in memory twice
+            model = _image_reward_code().ImageReward(med_config=config, device=device)
+        missing = set(model.load_state_dict(state, strict=False, assign=True).missing_keys) & {n for n, _ in model.named_parameters()}
         if missing:  # a half-loaded model would still give plausible-looking scores
             raise RuntimeError(f"ImageReward weights don't fit this version: {len(missing)} tensors missing, e.g. {min(missing)}")
         self.model = model.to(device).eval()

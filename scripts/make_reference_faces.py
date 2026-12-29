@@ -4,6 +4,7 @@ or licensing issues). An image is kept only if insightface finds exactly one rea
 face and FaceNet, the independent likeness judge, finds it too.
 
     python scripts/make_reference_faces.py --n 6 --out data/faces
+    python scripts/make_reference_faces.py --laptop     # no NVIDIA GPU needed, see portrait_fk/laptop.py
 """
 
 import argparse
@@ -32,15 +33,23 @@ def main():
     ap.add_argument("--steps", type=int, default=30)
     ap.add_argument("--tries", type=int, default=6, help="seeds per person before giving up")
     ap.add_argument("--unet", default=None, help="distilled SD1.x UNet, e.g. nota-ai/bk-sdm-tiny")
+    ap.add_argument("--laptop", action="store_true", help="run on an Intel graphics chip")
     args = ap.parse_args()
 
     import torch
 
     from portrait_fk.rewards.identity import FaceAnalyzer, FaceNetAnalyzer
-    from portrait_fk.vendor import load_pipeline
 
     os.makedirs(args.out, exist_ok=True)
-    pipe = load_pipeline(unet_id=args.unet)
+    if args.laptop:
+        from portrait_fk.laptop import load_laptop_pipeline, wait_for_mains
+
+        wait_for_mains()
+        pipe = load_laptop_pipeline()
+    else:
+        from portrait_fk.vendor import load_pipeline
+
+        pipe = load_pipeline(unet_id=args.unet)
     fa, facenet = FaceAnalyzer("buffalo_l"), FaceNetAnalyzer()
     made = 0
     for p_idx, person in enumerate(PEOPLE):
@@ -51,7 +60,7 @@ def main():
             img = pipe(
                 prompt=TEMPLATE.format(person),
                 negative_prompt="blurry, deformed, cartoon, painting, multiple people, sunglasses",
-                num_inference_steps=args.steps, guidance_scale=7.5, generator=g, fkd_args=None,
+                num_inference_steps=args.steps, guidance_scale=7.5, generator=g, fkd_args=None, **getattr(pipe, "size", {}),
             ).images[0]
             faces = fa.faces(img)
             width = float(faces[0].bbox[2] - faces[0].bbox[0]) / img.width if faces else 0
@@ -64,10 +73,10 @@ def main():
             else:
                 path = os.path.join(args.out, f"synthetic_{p_idx:02d}.png")
                 img.save(path)
-                print("saved", path, "det_score", round(float(faces[0].det_score), 3))
+                print("saved", path, "det_score", round(float(faces[0].det_score), 3), flush=True)
                 made += 1
                 break
-            print(f"rejected {person!r} seed {seed}: {problem}")
+            print(f"rejected {person!r} seed {seed}: {problem}", flush=True)
     print(f"{made} of {args.n} reference faces in {args.out}")
     if made < 2:
         sys.exit("The experiment needs at least 2 faces.")

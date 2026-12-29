@@ -1,12 +1,15 @@
-# Colab/Kaggle GPU runtime (CUDA 12). torch/torchvision come preinstalled there.
+# For an NVIDIA graphics card, for example on Colab, where torch and torchvision come preinstalled.
+# scripts/setup_gpu.sh installs all of it, plus the independent judges and insightface.
 diffusers==0.32.2
 transformers>=4.41,<4.48
 accelerate>=1.2
 huggingface_hub>=0.26,<0.30
-insightface==0.7.3
-onnxruntime-gpu>=1.18
+onnx
+onnxruntime-gpu>=1.18  # from 1.27 on it is built for CUDA 13, like Colab
 opencv-python-headless
 scikit-image
+scikit-learn
+easydict
 pandas
 matplotlib
 pillow
@@ -14,5 +17,3 @@ pytest
 scipy
 peft>=0.13,<0.15  # required: FaceID LoRA weights are silently skipped without it
 timm>=1.0  # for ImageReward
-# then the independent judges, whose version pins are outdated:
-#   pip install --no-deps -r requirements-judges.txt

@@ -47,8 +47,27 @@ def pipe():
     return load_faceid_adapter(p, scale=1.0, state_dict=random_faceid_state_dict(p.unet))
 
 
-def test_lora_weights_are_loaded(pipe):
+def test_lora_weights_are_loaded_and_merged(pipe):
+    """Merged into the UNet's own weights, they give the same answers without costing time at every step."""
+    from peft.tuners.tuners_utils import BaseTunerLayer
+
     assert any("faceid" in k for k in pipe.unet.peft_config)
+    layers = [m for m in pipe.unet.modules() if isinstance(m, BaseTunerLayer)]
+    assert layers and all(m.merged for m in layers)
+
+    noise, words = torch.randn(1, 4, 16, 16), torch.randn(1, 77, pipe.unet.config.cross_attention_dim)
+    with torch.no_grad():
+        ask = lambda: pipe.unet(noise, 500, encoder_hidden_states=words, added_cond_kwargs={"image_embeds": [embeds(1)[0][1:]]}, return_dict=False)[0]
+        merged = ask()
+        pipe.unfuse_lora(components=["unet"])
+        apart = ask()
+        for m in layers:
+            m.enable_adapters(False)
+        without = ask()
+        for m in layers:
+            m.enable_adapters(True)
+        pipe.fuse_lora(components=["unet"])
+    assert torch.allclose(merged, apart, atol=1e-4) and not torch.allclose(merged, without, atol=1e-2)
 
 
 def test_face_embedding_conditions_every_particle(pipe):

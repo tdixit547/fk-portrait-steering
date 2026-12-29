@@ -60,12 +60,12 @@ def patch() -> None:
 
 def load_pipeline(
     model_id: str = "stable-diffusion-v1-5/stable-diffusion-v1-5", sdxl: bool = False, dtype=None, device=None,
-    unet_id: str = None,
+    unet_id: str = None, **networks,
 ):
     """
     Load an FK-enabled diffusers pipeline with a DDIM scheduler (as in the paper).
     `unet_id` swaps in a distilled SD1.x UNet, e.g. "nota-ai/bk-sdm-tiny" for low-memory
-    CPU runs. FaceID adapters only fit the full SD1.5 UNet.
+    CPU runs. `networks` are ready-made replacements, e.g. unet=... (see portrait_fk/laptop.py).
     """
     from diffusers import DDIMScheduler
 
@@ -79,6 +79,7 @@ def load_pipeline(
         from fkd_pipeline_sd import FKDStableDiffusion as cls
 
     extra = {} if sdxl else {"safety_checker": None, "requires_safety_checker": False}
+    extra.update(networks)
     if unet_id:
         from diffusers import UNet2DConditionModel
 

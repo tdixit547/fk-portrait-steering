@@ -1,11 +1,11 @@
 """
-Turn an experiment folder into numbers: RESULTS.md, numbers.json, two charts and a picture sheet.
+Turn an experiment folder into numbers: RESULTS.md, numbers.json, four charts and two picture sheets.
 
     python -m portrait_fk.eval.report runs/main
 
 Works on unfinished experiments too (the page is then marked INTERIM). The main comparison is
-fixed in advance: trust vs official steering, on the overall mark. Trust vs steady steering
-shows how much of that comes from the new idea itself.
+fixed in advance: our full method (two parents) vs official steering, on the overall mark. The
+methods in between add one thing at a time, so they show what each idea is worth on its own.
 
 Units: a mark of +1.0 means "one standard deviation better than a typical plain image of the
 same face and prompt". Intervals are 95% t-intervals over face-prompt pairs, seeds averaged first.
@@ -16,22 +16,31 @@ from __future__ import annotations
 import json
 import os
 import sys
+from dataclasses import asdict
 from typing import Dict, List, Optional
 
 import numpy as np
 import pandas as pd
 
-from portrait_fk.eval.experiment import IMPORTANCE, calibrate, example_pairs, run_id
+from portrait_fk.eval.experiment import IMPORTANCE, Calibration, calibrate, example_pairs, run_id
 from portrait_fk.eval.metrics import best_of_k, total_score
+from portrait_fk.parts import SWAP_FROM, fit_parts
 from portrait_fk.tracing import final_components, load_trace
-from portrait_fk.trust import fit_trust, step_components, within_run_corr
+from portrait_fk.trust import balanced_weights, fit_trust, step_components, within_run_corr
 
 NAMES = {"identity": "Likeness", "lighting": "Lighting", "quality": "Quality", "overall": "Overall"}
 METHOD_NAMES = {
-    "official": "Official steering", "steady": "Steady steering", "trust": "Trust steering (ours)",
-    "trust_diverse": "Trust + diversity penalty",
+    "official": "Official steering", "steady": "Steady steering", "trust": "When (ours)",
+    "two_parents": "When + where (ours)", "trust_diverse": "When + diversity penalty",
 }
+# What each method adds to the one before it.
+LADDER = [
+    ("official", "steady", "The same selection pressure at every check (a known technique)"),
+    ("steady", "trust", "**When:** a judge counts only once it can see"),
+    ("trust", "two_parents", "**Where:** every face is judged in the best light on offer, so a child can have two parents"),
+]
 PAIR = ["face", "prompt_idx"]
+COLOURS = {"identity": "#257de0", "lighting": "#f47230", "quality": "#00b894"}
 
 
 class Results:
@@ -42,6 +51,8 @@ class Results:
         with open(os.path.join(out, "plan.json")) as f:
             self.plan = json.load(f)
         df = pd.read_csv(os.path.join(out, "images.csv"))
+        if df["judge_lighting"].isna().any():
+            raise SystemExit(f"Not all images have been marked by the independent judges yet. First run: python -m portrait_fk.eval.mark {out}")
         self.marks = [k for k in IMPORTANCE if df[f"judge_{k}"].notna().any()]
         self.pool_size = self.plan["pool"] * self.plan["particles"]
         self.runs_done, self.runs_planned = df["run_id"].nunique(), self.plan["runs"]
@@ -54,7 +65,7 @@ class Results:
         if len(self.traces) < 2 or (plain.groupby(PAIR).size() < self.pool_size).any():
             raise SystemExit("The plain runs aren't finished yet; there is nothing to compare with.")
         self.calibration = calibrate(self.traces)
-        self.weights = {face: weigh(IMPORTANCE) for face, (_, weigh) in self.calibration.items()}
+        self.weights = {face: known.weights(IMPORTANCE) for face, known in self.calibration.items()}
 
         # Steering score decides which image is delivered; the independent marks say how good it is.
         df["select"] = 0.0
@@ -90,8 +101,10 @@ class Results:
             return {**interval(diff), "win_rate": float((diff > 0).mean())}
         wide = self.delivered.pivot(index=PAIR + ["seed"], columns="method", values=column)
         diff = (wide[method] - wide[other]).dropna()
+        by_face = diff.groupby(level="face").mean()
         # Identical outcomes (nothing was resampled differently) count as half a win.
-        return {**interval(diff.groupby(level=PAIR).mean()), "win_rate": float(((diff > 0) + 0.5 * (diff == 0)).mean()), "runs": len(diff)}
+        return {**interval(diff.groupby(level=PAIR).mean()), "win_rate": float(((diff > 0) + 0.5 * (diff == 0)).mean()), "runs": len(diff),
+                "faces_won": int((by_face > 0).sum()), "faces": len(by_face)}
 
     def plain_equivalent(self, method: str) -> Optional[float]:
         """How many plain images you'd have to make and pick from to match this method. None = more than the pool."""
@@ -109,6 +122,17 @@ class Results:
         table = fit_trust([t for ts in self.traces.values() for t in ts])
         return {step: {k: fits[k]["corr"] for k in IMPORTANCE} for step, fits in table.steps.items()}
 
+    # ---- where does each judge look? ---------------------------------------------------------
+    def part_curves(self) -> Dict[int, dict]:
+        """Per cut-off: the share of each judge's score that travels with the light, and what mixing costs and could gain."""
+        traces = [t for ts in self.traces.values() for t in ts]
+        weights = balanced_weights(traces, IMPORTANCE)
+        runs = [{k: v for k, v in final_components(t).items() if k in IMPORTANCE} for t in traces]
+        return {
+            cut: {"share": table.share, "cost": table.total_cost(weights), "gain": table.advantage(runs, weights)}
+            for cut, table in sorted(fit_parts(traces).items())
+        }
+
     def early_ranking(self) -> Dict[int, Dict[str, float]]:
         """
         How well does the combined early score rank the finished images, taken at face value and
@@ -118,7 +142,7 @@ class Results:
         for step in self.trust_curves():
             raw, translated, final = [], [], []
             for face, traces in self.traces.items():
-                table, w = self.calibration[face][0], self.weights[face]
+                table, w = self.calibration[face].trust, self.weights[face]
                 for t in traces:
                     early = {k: v for k, v in step_components(t, step).items() if k in IMPORTANCE}
                     raw.append(total_score(early, w))
@@ -150,9 +174,9 @@ def compute(r: Results) -> dict:
     n = r.plan["particles"]
     columns = r.marks + ["overall"]
     numbers = {
-        "toy": r.plan["toy"], "runs_done": r.runs_done, "runs_planned": r.runs_planned,
+        "toy": r.plan["toy"], "laptop": r.plan["laptop"], "runs_done": r.runs_done, "runs_planned": r.runs_planned,
         "pairs": len(r.plan["faces"]) * len(r.plan["prompts"]), "particles": n,
-        "trust_curves": r.trust_curves(), "early_ranking": r.early_ranking(),
+        "trust_curves": r.trust_curves(), "early_ranking": r.early_ranking(), "part_curves": r.part_curves(),
         "delivered": {}, "comparisons": {}, "plain_curve": {
             k: float(r.plain_best_of(k, "overall").mean()) for k in range(1, r.pool_size + 1)
         },
@@ -166,7 +190,7 @@ def compute(r: Results) -> dict:
         runs = r.delivered[r.delivered["method"] == m]
         all_runs = r.steered[r.steered["method"] == m].drop_duplicates("run_id")
         numbers["delivered"][m].update(
-            plain_equivalent=r.plain_equivalent(m), families=float(all_runs["families"].mean()),
+            plain_equivalent=r.plain_equivalent(m), families=float(all_runs["families"].mean()), swaps=float(all_runs["swaps"].mean()),
             no_face=float(1 - runs["judge_face_found"].mean()), **r.cost(m),
         )
         # Fair on time as well as on image count: checking previews costs extra seconds.
@@ -174,6 +198,8 @@ def compute(r: Results) -> dict:
         timed = [] if r.plan["toy"] or same_time > r.pool_size else [f"best_of_{same_time:.2f}"]
         others = [f"best_of_{n}"] + timed + r.methods[: r.methods.index(m)]
         numbers["comparisons"][m] = {o: {c: r.versus(m, o, c) for c in columns} for o in others}
+    if "two_parents" in r.methods:
+        numbers["cut"] = {face: known.parts(IMPORTANCE).cut for face, known in r.calibration.items()}
     pool_faces = r.pool["judge_face_found"]
     numbers["no_face_plain"] = float(1 - pool_faces.mean())
     return numbers
@@ -184,6 +210,12 @@ def fmt(c: dict) -> str:
     return f"{c['diff'] + 0.0:+.2f} ({c['low']:+.2f} to {c['high']:+.2f})"
 
 
+def usual_cut(num: dict) -> int:
+    """The cut-off between light and rest that was used for most faces."""
+    cuts = list(num["cut"].values())
+    return max(set(cuts), key=cuts.count)
+
+
 def write_markdown(r: Results, num: dict) -> str:
     n, L = num["particles"], []
     add = L.append
@@ -191,23 +223,28 @@ def write_markdown(r: Results, num: dict) -> str:
     if num["toy"]:
         add("\n> **Toy rehearsal.** Cartoon portraits from an exact mini-model, made on a laptop. These numbers show that the "
             "method and this report work. They are not results about real portraits.")
+    if num["laptop"]:
+        add(f"\n> **Real portraits, made on a laptop.** The image model is a smaller, distilled Stable Diffusion 1.5 (BK-SDM-Tiny) with "
+            f"{r.plan['time_steps']} steps, and a small aesthetic model steers quality in place of PickScore. Likeness and quality are marked by "
+            "the same independent judges as on a GPU.")
     if num["runs_done"] < num["runs_planned"]:
         add(f"\n> **INTERIM:** {num['runs_done']} of {num['runs_planned']} planned runs are finished. Don't quote these as final.")
     if num["pairs"] < 10:
         add(f"\n> **Too small to conclude anything:** only {num['pairs']} face-prompt pairs. This checks that everything runs.")
 
-    trust = num["comparisons"].get("trust", {})
+    compared = num["comparisons"]
     add("\n## The main result\n")
-    if "official" in trust:
-        c = trust["official"]["overall"]
-        add(f"Trust steering vs the official recipe, overall mark: **{fmt(c)}** standard deviations, i.e. **{verdict(c)}**. "
-            f"Its portrait was better in **{c['win_rate']:.0%}** of {c['runs']} matched runs.")
-        if "steady" in trust:
-            c = trust["steady"]["overall"]
-            add(f"\nThe new idea alone (trust vs the same steering without it): **{fmt(c)}**, i.e. **{verdict(c)}**. "
-                f"It won {c['win_rate']:.0%} of {c['runs']} matched runs.")
+    if "official" in compared.get("two_parents", {}):
+        c = compared["two_parents"]["official"]["overall"]
+        add(f"Our steering (when + where) vs the official recipe, overall mark: **{fmt(c)}** standard deviations, i.e. **{verdict(c)}**. "
+            f"Its portrait was better in **{c['win_rate']:.0%}** of {c['runs']} matched runs, and on average for **{c['faces_won']} of {c['faces']}** people.")
     else:
-        add("The main comparison (trust vs official) has no finished runs yet.")
+        add("The main comparison (when + where vs official) has no finished runs yet.")
+    steps = [(text, compared[new][old]["overall"]) for old, new, text in LADDER if old in compared.get(new, {})]
+    if steps:
+        add("\nWhat each step adds, on top of the row above it:\n\n| Added | Overall mark (SD) | Matched runs won | Verdict |\n|---|---|---|---|")
+        for text, c in steps:
+            add(f"| {text} | **{fmt(c)}** | {c['win_rate']:.0%} | {verdict(c)} |")
 
     add("\n## Headline numbers\n\n| What | Number |\n|---|---|")
     for m in r.methods:
@@ -215,8 +252,15 @@ def write_markdown(r: Results, num: dict) -> str:
         size = f"more than {r.pool_size}" if eq is None else f"about {eq:.0f}"
         add(f"| {METHOD_NAMES[m]} with {n} images is as good as picking the best of | **{size}** plain images |")
     for k in IMPORTANCE:
-        seen = next((s for s in num["trust_curves"] if all(v[k] >= 0.5 for t, v in num["trust_curves"].items() if t >= s)), None)
-        add(f"| The {NAMES[k].lower()} judge can be relied on (correlation 0.5 or more) from | step **{seen}** of {r.plan['time_steps']} |")
+        # the last check looks at the finished picture, so it says nothing about seeing early
+        checks = list(num["trust_curves"].items())[:-1]
+        seen = next((f"step **{s}** of {r.plan['time_steps']}" for i, (s, _) in enumerate(checks) if all(v[k] >= 0.5 for _, v in checks[i:])), "**no** check")
+        add(f"| The {NAMES[k].lower()} judge can be relied on (correlation 0.5 or more) from | {seen} |")
+    if "cut" in num:
+        cut = usual_cut(num)
+        for k in IMPORTANCE:
+            add(f"| Share of the {NAMES[k].lower()} score that comes with the light | **{num['part_curves'][cut]['share'][k]:.0%}** |")
+        add(f"| Lights swapped per run of {n} images (when + where) | **{num['delivered']['two_parents']['swaps']:.1f}** |")
     if not num["toy"]:
         for m in r.methods:
             add(f"| {METHOD_NAMES[m]}: time per run of {n} images | {num['delivered'][m]['seconds_per_portrait']:.0f} s "
@@ -233,7 +277,10 @@ def write_markdown(r: Results, num: dict) -> str:
             + f" | {round(v['overall'], 2) + 0.0:+.2f} | {families} | {'' if 'nan' in no_face else no_face} |")
     add("\n![best of k](best_of_k.png)")
     if num["examples"]:
-        add("\n![examples](examples.png)\n\nNot hand-picked: always the first seed, and one prompt per face in a fixed order.")
+        add("\n![examples](examples.jpg)\n\nNot hand-picked: always the first seed, and one prompt per face in a fixed order.")
+    if num["families"]:
+        add("\n### Portraits with two parents\n\n![families](families.jpg)\n\nThe same runs. For each delivered portrait: the moment it "
+            "gained the most light from another portrait, both parents as the judges saw them, and what the child grew into.")
 
     add("\n## Differences with 95% intervals\n\nIn standard deviations. An interval that includes 0 means no clear difference.\n")
     add("| Comparison | " + " | ".join(NAMES[k] for k in r.marks + ["overall"]) + " | Wins | Verdict |")
@@ -248,6 +295,11 @@ def write_markdown(r: Results, num: dict) -> str:
             add(f"| {METHOD_NAMES[m]} vs {label} | " + " | ".join(fmt(cols[c]) for c in r.marks + ["overall"])
                 + f" | {cols['overall']['win_rate']:.0%} | {verdict(cols['overall'])} |")
 
+    if "cut" in num:
+        add("\n## Who decides what, and when?\n\n![who decides what](who_decides.png)\n\nMeasured on the plain images. A judge's say is its importance, "
+            "times how well its early score predicts its final one, times the share of its score that depends on this part of the picture. In the "
+            "official recipe, every judge has its full say about the whole picture from the first check.")
+
     add("\n## When can each judge see?\n\nCorrelation between a judge's score on the preview and its score on the finished image, "
         "among images of the same run. 1 = the early score already ranks the images correctly.\n")
     add("![trust curves](trust_curves.png)\n")
@@ -257,45 +309,97 @@ def write_markdown(r: Results, num: dict) -> str:
         e = num["early_ranking"][s]
         add(f"| {s} | " + " | ".join(f"{v[k]:.2f}" for k in IMPORTANCE) + f" | {e['face_value']:.2f} | {e['trust']:.2f} |")
 
+    if num["part_curves"]:
+        add("\n## Where does each judge look?\n\nMeasured by swapping the light between finished plain images: does a judge's score follow the "
+            "light (1) or stay with the rest of the picture (0)? The cut-off says how much of the picture counts as light: the n x n coarsest "
+            "spatial frequencies. Cost is what mixing itself does to the overall steering score. Gain is how much better the best child of any "
+            "two parents should be than the best single image, in standard deviations.\n")
+        add("![where each judge looks](part_curves.png)\n")
+        add("| Cut-off | " + " | ".join(NAMES[k] for k in IMPORTANCE) + " | Cost of mixing | Expected gain |")
+        add("|---|" + "---|" * (len(IMPORTANCE) + 2))
+        for cut, v in num["part_curves"].items():
+            used = " (used)" if cut in num.get("cut", {}).values() else ""
+            add(f"| {cut}{used} | " + " | ".join(f"{v['share'][k]:.2f}" for k in IMPORTANCE) + f" | {v['cost'] + 0.0:+.2f} | {v['gain'] + 0.0:+.2f} |")
+
     add(f"\n## How to read this\n\n- {num['pairs']} face-prompt pairs. Pairs that share a face aren't fully independent, so the intervals are a little too narrow.\n"
         "- Overall counts likeness twice as much as lighting and quality, the same as during steering.\n"
-        "- Trust vs official was chosen as the main comparison in advance. Treat the other rows as supporting evidence.\n"
-        "- Steady steering keeps the selection pressure constant, which is a known technique. The new part of trust steering is that each judge "
-        "counts only as much as its early scores have earned.\n"
+        "- When + where vs official was chosen as the main comparison in advance. Treat the other rows as supporting evidence.\n"
         "- Families left: how many of the first candidates still have descendants. 1 means the final images are variations of one portrait.")
     return "\n".join(L) + "\n"
 
 
-def charts(r: Results, num: dict) -> None:
+INK, SOFT, GRID = "#191919", "#666666", "#e4e4e4"
+
+
+def chart_style():
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    ink, soft, grid = "#191919", "#666666", "#e4e4e4"
-    plt.rcParams.update({"font.size": 10, "axes.edgecolor": grid, "axes.labelcolor": soft, "xtick.color": soft,
-                         "ytick.color": soft, "text.color": ink, "axes.spines.top": False, "axes.spines.right": False})
+    plt.rcParams.update({"font.size": 10, "axes.edgecolor": GRID, "axes.labelcolor": SOFT, "xtick.color": SOFT,
+                         "ytick.color": SOFT, "text.color": INK, "axes.spines.top": False, "axes.spines.right": False})
+    return plt
+
+
+def who_decides_chart(path: str, when: Dict[int, Dict[str, float]], share: Dict[str, float], time_steps: int, note: str = "") -> None:
+    """A judge's say over time, about the light and about everything else. `when`: its trust per step, `share`: how much it looks at the light."""
+    plt, steps = chart_style(), list(when)
+    finished = [100 * s / time_steps for s in steps[:-1]] + [100]  # the last check looks at the finished picture
+    fig, axes = plt.subplots(1, 2, figsize=(8.6, 3.7), sharey=True)
+    for ax, title, part in zip(axes, ("Who decides about the light?", "Who decides about everything else?"), (share, {k: 1 - v for k, v in share.items()})):
+        say = [[IMPORTANCE[k] * max(0.0, when[s][k]) * part[k] for s in steps] for k in COLOURS]
+        ax.stackplot(finished, say, colors=list(COLOURS.values()), labels=[f"{NAMES[k]} judge" for k in COLOURS], edgecolor="white", linewidth=1.5)
+        ax.set(xlim=(finished[0], 100), xlabel="how much of the picture is finished")
+        ax.xaxis.set_major_formatter(lambda x, _: f"{x:.0f}%")
+        ax.set_title(title, loc="left", fontsize=11, color=INK, pad=12)
+        ax.grid(axis="y", color=GRID, linewidth=1)
+        ax.set_axisbelow(True)
+        ax.tick_params(length=0)
+    axes[0].axvline(100 * SWAP_FROM, color=INK, linewidth=1, linestyle=(0, (4, 3)))
+    axes[0].annotate("the best light\nis handed over", (100 * SWAP_FROM, axes[0].get_ylim()[1]), (6, -4), textcoords="offset points", va="top", fontsize=9, color=INK)
+    axes[0].set_ylabel("say in the decision")
+    axes[0].legend(frameon=False, loc="upper left", fontsize=9, reverse=True)
+    if note:
+        fig.text(0.99, 0.01, note, ha="right", fontsize=8, color=SOFT)
+    fig.tight_layout(rect=(0, 0.03 if note else 0, 1, 1))
+    fig.savefig(path, dpi=160, facecolor="white")
+    plt.close(fig)
+
+
+def charts(r: Results, num: dict) -> None:
+    plt = chart_style()
     note = "Toy rehearsal, not real portraits" if num["toy"] else ""
 
     def finish(fig, ax, title, name):
-        ax.set_title(title, loc="left", fontsize=11, color=ink, pad=12)
-        ax.grid(axis="y", color=grid, linewidth=1)
+        ax.set_title(title, loc="left", fontsize=11, color=INK, pad=12)
+        ax.grid(axis="y", color=GRID, linewidth=1)
         ax.set_axisbelow(True)
         ax.tick_params(length=0)
         if note:
-            fig.text(0.99, 0.01, note, ha="right", fontsize=8, color=soft)
+            fig.text(0.99, 0.01, note, ha="right", fontsize=8, color=SOFT)
         fig.tight_layout(rect=(0, 0.03 if note else 0, 1, 1))
         fig.savefig(os.path.join(r.out, name), dpi=160, facecolor="white")
         plt.close(fig)
 
-    fig, ax = plt.subplots(figsize=(6.4, 3.8))
-    steps = list(num["trust_curves"])
-    for k, colour in zip(IMPORTANCE, ("#257de0", "#f47230", "#00b894")):
-        ax.plot(steps, [num["trust_curves"][s][k] for s in steps], color=colour, linewidth=2, marker="o", markersize=7,
-                markeredgecolor="white", markeredgewidth=1.5, label=NAMES[k])
-    ax.set(xlabel=f"denoising step (of {r.plan['time_steps']})", ylabel="correlation with final score", ylim=(min(0, ax.get_ylim()[0]), 1.04))
-    ax.legend(frameon=False, loc="lower right")
-    finish(fig, ax, "How early can each judge be believed?", "trust_curves.png")
+    def judge_lines(xs, value, title, name, **labels):
+        fig, ax = plt.subplots(figsize=(6.4, 3.8))
+        for k, colour in COLOURS.items():
+            ax.plot(range(len(xs)), [value(x, k) for x in xs], color=colour, linewidth=2, marker="o", markersize=7,
+                    markeredgecolor="white", markeredgewidth=1.5, label=NAMES[k])
+        ax.set_xticks(range(len(xs)), [str(x) for x in xs])
+        ax.set(ylim=(min(0, ax.get_ylim()[0]), 1.04), **labels)
+        ax.legend(frameon=False, loc="lower right")
+        finish(fig, ax, title, name)
+
+    judge_lines(list(num["trust_curves"]), lambda step, k: num["trust_curves"][step][k], "When can each judge see?", "trust_curves.png",
+                xlabel=f"denoising step (of {r.plan['time_steps']})", ylabel="correlation with final score")
+    if num["part_curves"]:
+        judge_lines(list(num["part_curves"]), lambda cut, k: num["part_curves"][cut]["share"][k], "Where does each judge look?", "part_curves.png",
+                    xlabel="how much of the picture is swapped (coarsest n x n frequencies)", ylabel="share of the score that follows")
+
+    if "cut" in num:
+        who_decides_chart(os.path.join(r.out, "who_decides.png"), num["trust_curves"], num["part_curves"][usual_cut(num)]["share"], r.plan["time_steps"], note)
 
     fig, ax = plt.subplots(figsize=(6.4, 3.8))
     ks = list(num["plain_curve"])
@@ -311,44 +415,98 @@ def charts(r: Results, num: dict) -> None:
     finish(fig, ax, f"What {num['particles']} steered images are worth", "best_of_k.png")
 
 
-def example_sheet(r: Results) -> bool:
-    """The delivered portraits side by side, for the fixed example pairs."""
+def picture_grid(path: str, grid: List[List[str]], columns: List[str], rows: Optional[List[str]] = None, framed=()) -> None:
+    """Save the pictures in these files as one sheet, all in the shape of the last one. `framed` cells (row, column) stand out."""
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    from PIL import Image
+    from PIL import Image, ImageOps
 
+    pictures = [[Image.open(file).convert("RGB") for file in row] for row in grid]
+    width, height = pictures[-1][-1].size
+    size = (256, round(256 * height / width))
+    fig, axes = plt.subplots(len(grid), len(grid[0]), figsize=(1.7 * len(grid[0]) + 0.2, 1.7 * len(grid) * height / width + 0.4), squeeze=False)
+    for ax, picture in zip(axes.flat, (p for row in pictures for p in row)):
+        ax.imshow(ImageOps.fit(picture, size))
+        ax.set_xticks([]), ax.set_yticks([])
+        ax.spines[:].set_visible(False)
+    for cell in framed:
+        axes[cell].spines[:].set(visible=True, color="#f47230", linewidth=3)
+    for ax, name in zip(axes[0], columns):
+        ax.set_title(name, fontsize=9, color="#191919")
+    for ax, name in zip(axes[:, 0], rows or []):
+        ax.set_ylabel(name, fontsize=9, color="#191919")
+    fig.tight_layout(pad=0.4)
+    fig.savefig(path, dpi=130, facecolor="white", pil_kwargs={"quality": 88})
+    plt.close(fig)
+
+
+def example_sheet(r: Results) -> bool:
+    """The delivered portraits side by side, for the fixed example pairs."""
     def delivered(rows, run):
         rows = rows[rows["run_id"] == run]
         return "" if rows.empty else os.path.join(r.out, "runs", run, "final", f"{int(rows.loc[rows['select'].idxmax(), 'slot']):02d}.png")
 
     names = ["target" if r.plan["toy"] else "reference face", f"best of {r.plan['particles']} plain"] + [METHOD_NAMES[m] for m in r.methods]
-    sheet = []
+    looks, sheet = [], []
     for face, p in example_pairs(r.plan["faces"], r.plan["prompts"]):
         paths = [os.path.join(r.out, "targets", f"{face}.png"), delivered(r.pool, run_id("plain", face, p, 1000))]
         paths += [delivered(r.steered, run_id(m, face, p, 0)) for m in r.methods]
         if all(os.path.exists(path) for path in paths):  # leaves out runs that aren't finished yet
+            looks.append(r.plan["prompts"][p]["name"])
             sheet.append(paths)
-    if not sheet:
-        return False
-    fig, axes = plt.subplots(len(sheet), len(names), figsize=(1.7 * len(names), 1.7 * len(sheet) + 0.4), squeeze=False)
-    for ax, name in zip(axes[0], names):
-        ax.set_title(name.replace(" (ours)", ""), fontsize=9, color="#191919")
-    for ax, path in zip(axes.flat, (path for paths in sheet for path in paths)):
-        ax.imshow(Image.open(path).convert("RGB").resize((256, 256)))
-        ax.axis("off")
-    fig.tight_layout(pad=0.4)
-    fig.savefig(os.path.join(r.out, "examples.png"), dpi=130, facecolor="white")
-    plt.close(fig)
-    return True
+    if sheet:
+        picture_grid(os.path.join(r.out, "examples.jpg"), sheet, [name.replace(" (ours)", "") for name in names], looks)
+    return bool(sheet)
+
+
+def family_sheet(r: Results) -> bool:
+    """For the same example pairs: the delivered portrait of the two-parent method next to its two parents."""
+    titles, sheet = [], []
+    for face, p in example_pairs(r.plan["faces"], r.plan["prompts"]):
+        run = run_id("two_parents", face, p, 0)
+        rows = r.steered[r.steered["run_id"] == run]
+        if rows.empty:
+            continue
+        folder = os.path.join(r.out, "runs", run)
+        steps = load_trace(os.path.join(folder, "trace.json"))["steps"]
+        slot = winner = int(rows.loc[rows["select"].idxmax(), "slot"])
+        swaps = []
+        for s in reversed(steps):  # walk back through the family of the delivered portrait
+            second, slot = s.get("light_from", [None] * len(s["parents"]))[slot], s["parents"][slot]
+            if second:
+                light, rest = steps[second[0]]["candidates"][second[1]], s["candidates"][slot]
+                brings = light["components"]["lighting"] - rest["components"]["lighting"]
+                swaps.append((brings, s["sampling_idx"], [light["thumb"], rest["thumb"]]))
+        if swaps:
+            _, step, thumbs = max(swaps)
+            paths = [os.path.join(folder, t or "missing") for t in thumbs] + [os.path.join(folder, "final", f"{winner:02d}.png")]
+            if all(os.path.exists(path) for path in paths):
+                titles.append(f"{r.plan['prompts'][p]['name']}, step {step}")
+                sheet.append(paths)
+    if sheet:
+        picture_grid(os.path.join(r.out, "families.jpg"), list(zip(*sheet)), titles, ["light from", "all else from", "finished child"])
+    return bool(sheet)
+
+
+def save_calibration(r: Results) -> None:
+    """What all plain runs together teach about the judges, for making portraits of new people (see studio.py)."""
+    traces = [t for ts in r.traces.values() for t in ts]
+    known = Calibration(traces, fit_trust(traces))
+    learned = {"plain_runs": len(traces), "time_steps": r.plan["time_steps"], "quality": "Aesthetic" if r.plan["laptop"] else "PickScore",
+               "weights": known.weights(IMPORTANCE), "trust": asdict(known.trust), "parts": asdict(known.parts(IMPORTANCE))}
+    with open(os.path.join(r.out, "calibration.json"), "w") as f:
+        json.dump(learned, f, indent=1)
 
 
 def main(out: Optional[str] = None) -> dict:
     r = Results(out or sys.argv[1])
     num = compute(r)
-    num["examples"] = example_sheet(r)
+    num["examples"], num["families"] = example_sheet(r), family_sheet(r)
     charts(r, num)
+    if not num["toy"]:
+        save_calibration(r)
     page = write_markdown(r, num)
     with open(os.path.join(r.out, "numbers.json"), "w") as f:
         json.dump(num, f, indent=2, allow_nan=False)

@@ -36,7 +36,7 @@ def build_portrait_reward(
     light=None,
     vibe_text: Optional[str] = None,
     weights: Optional[Dict[str, float]] = None,
-    include_quality: bool = True,
+    quality: Optional[str] = "PickScore",
     include_personal=None,
     no_face_score: float = 0.0,
     clip_model: str = "openai/clip-vit-base-patch16",
@@ -62,10 +62,10 @@ def build_portrait_reward(
         from .vibe import ClipEncoder, VibeTextReward
 
         terms["vibe"] = VibeTextReward(vibe_text, encoder=ClipEncoder(clip_model))
-    if include_quality:
+    if quality:
         from . import get
 
-        terms["quality"] = get("PickScore")
+        terms["quality"] = get(quality)
     if include_personal is not None:
         terms["personal"] = include_personal
 

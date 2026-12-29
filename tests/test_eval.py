@@ -46,13 +46,13 @@ def test_noise_differs_between_pairs_but_not_between_methods():
 
 @pytest.fixture(scope="module")
 def toy(tmp_path_factory):
-    """A small but complete experiment: 3 faces x 2 prompts, 2 plain and 2 x 4 steered runs each."""
+    """A small but complete experiment: 3 faces x 2 prompts, 2 plain and 2 x 5 steered runs each."""
     pytest.importorskip("diffusers")
     from portrait_fk.eval import experiment
 
     out = str(tmp_path_factory.mktemp("toy"))
     args = ["--out", out, "--toy", "--max-faces", "3", "--max-prompts", "2", "--pool", "2", "--seeds", "2",
-            "--methods", "official", "steady", "trust", "trust_diverse"]
+            "--methods", "official", "steady", "trust", "two_parents", "trust_diverse"]
     experiment.main(args)
     return out, args
 
@@ -65,11 +65,12 @@ def read(out):
 def test_experiment_makes_every_planned_image(toy):
     out, _ = toy
     rows = read(out)
-    assert len(rows) == 3 * 2 * (2 + 2 * 4) * 4
+    assert len(rows) == 3 * 2 * (2 + 2 * 5) * 4
     assert all(r[f"judge_{k}"] and r[f"steer_{k}"] for r in rows for k in ("identity", "lighting", "quality"))
     plain = [r for r in rows if r["method"] == "plain"]
     assert all(r["resamples"] == "0" and r["families"] == "4" for r in plain)
     assert any(int(r["resamples"]) > 0 for r in rows if r["method"] == "trust")
+    assert {r["method"] for r in rows if int(r["swaps"]) > 0} == {"two_parents"}  # nobody else swaps lights
 
 
 def test_restart_redoes_only_what_is_missing(toy):
@@ -103,13 +104,19 @@ def test_report_ends_in_numbers(toy):
         num = json.load(f)
     page = open(os.path.join(out, "RESULTS.md"), encoding="utf-8").read()
     assert "Toy rehearsal" in page and "Too small to conclude anything" in page and "INTERIM" not in page
-    assert num["runs_done"] == num["runs_planned"] == 60 and num["pairs"] == 6
-    main = num["comparisons"]["trust"]["official"]["overall"]
+    assert num["runs_done"] == num["runs_planned"] == 72 and num["pairs"] == 6
+    main = num["comparisons"]["two_parents"]["official"]["overall"]
     assert main["low"] < main["diff"] < main["high"] and main["runs"] == 12 and 0 <= main["win_rate"] <= 1
+    assert main["faces_won"] <= main["faces"] == 3 and f"**{main['faces_won']} of 3** people" in open(os.path.join(out, "RESULTS.md"), encoding="utf-8").read()
     # nearly 1: the sampler leaves a trace of noise after the last preview
     assert num["trust_curves"]["49"] == pytest.approx({"identity": 1.0, "lighting": 1.0, "quality": 1.0}, abs=0.02)
     assert num["delivered"]["one plain image"]["overall"] == pytest.approx(0, abs=1e-9)  # that is the zero of the scale
-    for name in ("best_of_k.png", "trust_curves.png", "examples.png"):
+    # the page adds up: what the three steps add is the whole difference
+    steps = [num["comparisons"][new][old]["overall"]["diff"] for old, new, _ in report.LADDER]
+    assert sum(steps) == pytest.approx(main["diff"]) and "What each step adds" in page
+    look = num["part_curves"]["2"]["share"]
+    assert look["lighting"] > 0.9 and look["identity"] < 0.3 and set(num["cut"].values()) <= {2, 4}
+    for name in ("best_of_k.png", "trust_curves.png", "part_curves.png", "who_decides.png", "examples.jpg", "families.jpg"):
         assert os.path.getsize(os.path.join(out, name)) > 10_000
 
 
@@ -126,7 +133,7 @@ def test_report_marks_unfinished_results(toy, tmp_path):
         writer.writeheader()
         writer.writerows(rows)
     report.main(out)
-    assert "INTERIM:** 36 of 60" in open(os.path.join(out, "RESULTS.md"), encoding="utf-8").read()
+    assert "INTERIM:** 42 of 72" in open(os.path.join(out, "RESULTS.md"), encoding="utf-8").read()
 
 
 def test_comparison_recovers_a_known_effect(toy):

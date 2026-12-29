@@ -1,10 +1,12 @@
 """
 A toy portrait world, for rehearsing the whole experiment on a laptop.
 
-A "portrait" is a vector with three parts, drawn as a cartoon:
-  lighting   4 numbers, large variation    -> settled early in denoising
-  quality    16 numbers, medium            -> in between
-  identity   32 numbers, small variation   -> settled late
+A "portrait" is a vector with three parts, drawn as a cartoon: lighting (4 numbers), quality (16)
+and identity (32). The more a part varies between portraits, the earlier in denoising it settles.
+How much each varies is set so that the toy judges can see as early as the real ones did on the
+plain runs of scripts/two_parent_test.py: lighting almost from the start, likeness halfway,
+quality near the end.
+
 The denoiser is exact (Gaussian prior) and the noise schedule and sampler are SD1.5's (DDIM,
 eta=1), so the steering code is the same code that runs on the GPU. Numbers from this world
 test the method and the report. They say nothing about real portraits.
@@ -21,7 +23,7 @@ from PIL import Image, ImageDraw
 from portrait_fk.rewards.composite import CompositeReward
 from portrait_fk.rewards.diversity import pairwise_mean_similarity
 
-PARTS = {"lighting": (4, 3.0), "quality": (16, 1.0), "identity": (32, 0.35)}  # name: (size, spread)
+PARTS = {"lighting": (4, 12.0), "quality": (16, 0.45), "identity": (32, 0.9)}  # name: (size, spread)
 DIM = sum(n for n, _ in PARTS.values())
 SPREAD = torch.cat([torch.full((n,), s) for n, s in PARTS.values()])
 SLICE, _at = {}, 0
@@ -56,10 +58,24 @@ def _sameness(images, prompts=None) -> torch.Tensor:
     return pairwise_mean_similarity(v / v.norm(dim=1, keepdim=True))
 
 
+def _blur_matrix(leak: float) -> torch.Tensor:
+    """A rotation that tilts every number's axis a little, so that no cut separates the parts perfectly."""
+    noise = torch.randn(DIM, DIM, generator=torch.Generator().manual_seed(7))
+    return torch.matrix_exp(leak * (noise - noise.T) / DIM ** 0.5)
+
+
 class ToyPipe:
     """Stands in for the Stable Diffusion pipeline: same call signature, exact denoiser."""
 
     device = torch.device("cpu")
+
+    def __init__(self, leak: float = 0.0):
+        self.axes = _blur_matrix(leak)
+
+    def coarse(self, x: torch.Tensor, cut: int) -> torch.Tensor:
+        """Like parts.coarse: the part of x made of its cut x cut coarsest numbers."""
+        kept = self.axes[: cut ** 2]
+        return x @ kept.T @ kept
 
     def __call__(self, prompt, num_inference_steps, eta, generator, fkd_args, **_):
         from diffusers import DDIMScheduler
@@ -67,8 +83,8 @@ class ToyPipe:
         from portrait_fk.rewards import get_reward_function
         from portrait_fk.tracing import TracedFKD
 
-        sched = DDIMScheduler(beta_start=0.00085, beta_end=0.012, beta_schedule="scaled_linear",
-                              clip_sample=False, set_alpha_to_one=False, steps_offset=1)
+        self.scheduler = sched = DDIMScheduler(beta_start=0.00085, beta_end=0.012, beta_schedule="scaled_linear",
+                                               clip_sample=False, set_alpha_to_one=False, steps_offset=1)
         sched.set_timesteps(num_inference_steps)
         seen: List[Image.Image] = []
 
@@ -95,14 +111,14 @@ class ToyPipe:
 
 
 class ToyWorld:
-    """Same interface as experiment.GpuWorld."""
+    """Same interface as experiment.RealWorld."""
 
     toy = True
 
-    def __init__(self, n_faces: int = 6, n_prompts: int = 4, caution: float = 0.0):
+    def __init__(self, n_faces: int = 6, n_prompts: int = 4, caution: float = 0.0, leak: float = 0.0):
         self.faces = [f"person{i}" for i in range(n_faces)]
-        self.prompts = [{"prompt": f"toy portrait, lighting {j}"} for j in range(n_prompts)]
-        self.pipe, self.caution = ToyPipe(), caution
+        self.prompts = [{"name": f"light {j}", "prompt": f"toy portrait, lighting {j}"} for j in range(n_prompts)]
+        self.pipe, self.caution = ToyPipe(leak), caution
 
     def embeds(self, face):
         return None

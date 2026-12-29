@@ -1,5 +1,6 @@
 """The light meter, and loading the independent quality judge."""
 
+import importlib.util
 import json
 import os
 
@@ -40,7 +41,8 @@ def test_every_prompt_has_a_light_target():
 
 def test_faces_are_found_whether_large_or_small():
     """With insightface's usual setting, close-ups have 'no face' and would score zero likeness."""
-    pytest.importorskip("insightface")
+    if importlib.util.find_spec("insightface") is None:
+        pytest.skip("insightface not installed")
     if not os.path.isdir(os.path.expanduser("~/.insightface/models/buffalo_l")):
         pytest.skip("ArcFace weights not downloaded")
     from skimage import data

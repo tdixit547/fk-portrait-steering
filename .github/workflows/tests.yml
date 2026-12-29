@@ -1,0 +1,22 @@
+# Installs the project like the Colab notebook does, with Colab's versions (December 2026) but without a graphics card.
+# Then everything that needs no big download: the tests, and the whole experiment in the toy world.
+name: tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - run: pip install torch==2.14.1 torchvision==0.29.1 --index-url https://download.pytorch.org/whl/cpu
+      - run: pip install numpy==2.4.6 scipy==1.16.3 pandas==2.2.3 matplotlib==3.10.0 pillow==13.0.0 scikit-image==0.25.2 scikit-learn==1.6.1 accelerate==1.16.0 timm==1.0.32
+      - run: bash scripts/setup_gpu.sh
+      - run: python -m pytest -q
+      - run: python -m portrait_fk.eval.experiment --out runs/toy --toy && python -m portrait_fk.eval.report runs/toy >> "$GITHUB_STEP_SUMMARY"

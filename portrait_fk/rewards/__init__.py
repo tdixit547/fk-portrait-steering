@@ -43,3 +43,7 @@ def _register_builtin(name: str) -> None:
         from .quality import ImageRewardScorer
 
         register(name, ImageRewardScorer())
+    elif name == "Aesthetic":
+        from .quality import AestheticScore
+
+        register(name, AestheticScore())

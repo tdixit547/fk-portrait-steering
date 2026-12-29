@@ -8,6 +8,8 @@ If the models that steer also hand out the marks, steering looks better than it 
     quality      PickScore                 ImageReward (other architecture and preference data)
     lighting     light meter               the same light meter: it is a measurement, not a learned
                                            judge that could be fooled
+
+On a laptop the small "Aesthetic" model steers in place of PickScore, which wouldn't fit.
 """
 
 from __future__ import annotations

@@ -7,12 +7,12 @@
 <style>
   :root {
     --bg: #fafaf9; --panel: #ffffff; --ink: #1c1917; --muted: #78716c; --line: #d6d3d1;
-    --survive: #0f766e; --pruned: #b91c1c; --hl: #c2410c;
+    --survive: #0f766e; --pruned: #b91c1c; --hl: #c2410c; --light: #ca8a04;
   }
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
       --bg: #1c1917; --panel: #292524; --ink: #f5f5f4; --muted: #a8a29e; --line: #44403c;
-      --survive: #2dd4bf; --pruned: #f87171; --hl: #fb923c;
+      --survive: #2dd4bf; --pruned: #f87171; --hl: #fb923c; --light: #facc15;
     }
   }
   * { box-sizing: border-box; }
@@ -33,11 +33,15 @@
   .node { position: absolute; border-radius: 6px; border: 2px solid var(--survive); overflow: hidden; cursor: pointer; background: var(--panel); }
   .node img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .node.pruned { border-color: var(--pruned); opacity: .35; }
+  .node.gave { border-color: var(--light); opacity: .75; }
   .node.hl { border-color: var(--hl); opacity: 1; box-shadow: 0 0 0 3px color-mix(in srgb, var(--hl) 35%, transparent); }
   .node .badge { position: absolute; top: 2px; right: 2px; background: var(--survive); color: #fff; font-size: 11px; padding: 0 5px; border-radius: 8px; }
   .node .r { position: absolute; bottom: 0; left: 0; right: 0; font-size: 10px; background: rgba(0,0,0,.55); color: #fff; padding: 1px 3px; }
   path.edge { fill: none; stroke: var(--line); stroke-width: 1.5; }
   path.edge.hl { stroke: var(--hl); stroke-width: 3; }
+  path.edge.light { stroke: var(--light); stroke-dasharray: 5 4; opacity: .45; }
+  path.edge.light.hl { stroke: var(--light); opacity: 1; }
+  .node.lit { border-color: var(--light); opacity: 1; box-shadow: 0 0 0 3px color-mix(in srgb, var(--light) 35%, transparent); }
   aside { border-left: 1px solid var(--line); padding: 16px; background: var(--panel); }
   .star { position: absolute; top: 2px; left: 2px; background: var(--hl); color: #fff; font-size: 11px; padding: 0 5px; border-radius: 8px; }
   #chart svg { width: 100%; height: auto; display: block; }
@@ -64,6 +68,7 @@
     <span><i class="sw" style="border-color:var(--survive)"></i>survived</span>
     <span><i class="sw" style="border-color:var(--pruned)"></i>pruned</span>
     <span><i class="sw" style="border-color:var(--hl)"></i>lineage</span>
+    <span id="lightkey" hidden><i class="sw" style="border-color:var(--light)"></i>gave its light to another child (dashed)</span>
     <span id="trustkey" hidden><i class="bar"></i>how far each judge is believed at that step</span>
   </span>
   <label class="btn"><input id="fit" type="checkbox" checked> Fit to width</label>
@@ -73,10 +78,11 @@
   <div id="treewrap">
     <div id="empty">
       Open a run folder (the one containing <code>trace.json</code>), or serve the repo root with
-      <code>python -m http.server</code> and open <code>viewer/?run=../runs/demo</code>.
+      <code>python -m http.server</code> and open <code>viewer/?run=../runs/demo_synthetic</code>.
       <br><br>Columns are resampling steps. Each node is a particle's predicted clean image at that step.
       Lines show which particle each survivor was copied from. Hover a final image to trace its ancestry.
       With trust steering, the bars above a column show how well each judge's early scores predict its final ones.
+      A child can have two parents: the solid line brings the face and everything else, a dashed line brings the light.
     </div>
     <div id="tree"><svg id="edges"></svg></div>
   </div>
@@ -123,10 +129,16 @@ function render(trace) {
   const m = trace.meta, c = m.config || {};
   const judges = Object.keys(steps.find(s => s.trust)?.trust || {});
   const HEAD = 36 + (judges.length ? 13 * judges.length + 10 : 0);
+  const TALL = Math.round(NODE * (c.height && c.width ? c.height / c.width : 1));  // upright pictures stay upright
   document.getElementById("trustkey").hidden = !judges.length;
+  // null, or [step number, slot] of a second parent
+  const lightFrom = steps.map(s => (s.light_from || s.parents).map(p => Array.isArray(p) ? p : null));
+  const given = steps.find(s => s.light_from?.includes("given"));  // everyone got the light of a picture from outside
+  document.getElementById("lightkey").hidden = !lightFrom.flat().some(p => p);
   const rule = c.watch ? "watching only" : c.ess_target ? `steady pressure, ESS ${c.ess_target}` : `λ=${c.lmbda ?? m.lmbda} · ${c.potential_type ?? m.potential_type}`;
   document.getElementById("meta").textContent =
-    `"${m.prompt || ""}" · N=${n} · ${rule} · ${steps.filter(s => s.resampled).length}/${steps.length} resampled`;
+    `"${m.prompt || ""}" · N=${n} · ${rule} · ${steps.filter(s => s.resampled).length}/${steps.length} resampled` +
+    (given ? ` · light of the given picture from step ${given.sampling_idx} on` : "");
   document.getElementById("empty").style.display = "none";
 
   const tree = document.getElementById("tree"), svg = document.getElementById("edges");
@@ -134,21 +146,24 @@ function render(trace) {
   svg.innerHTML = "";
 
   const cols = steps.length + 1;
-  const W = cols * NODE + (cols - 1) * GAP_X, H = HEAD + n * (NODE + GAP_Y);
+  const W = cols * NODE + (cols - 1) * GAP_X, H = HEAD + n * (TALL + GAP_Y);
   Object.assign(tree.style, { width: W + "px", height: H + "px" });
   const room = document.getElementById("treewrap").clientWidth - 32;
   tree.style.zoom = document.getElementById("fit").checked ? Math.min(1, room / W) : 1;
   svg.setAttribute("width", W); svg.setAttribute("height", H);
-  const X = s => s * (NODE + GAP_X), Y = i => HEAD + i * (NODE + GAP_Y);
+  const X = s => s * (NODE + GAP_X), Y = i => HEAD + i * (TALL + GAP_Y);
 
   // children count of each candidate = how many times it appears in `parents`
   const kids = steps.map(s => { const k = Array(n).fill(0); s.parents.forEach(p => k[p]++); return k; });
+  const lit = steps.map(() => Array(n).fill(false));
+  lightFrom.flat().forEach(second => { if (second) lit[second[0]][second[1]] = true; });
   const nodes = {}, edges = [];
 
   steps.forEach((s, si) => {
     addHeader(si, `step ${s.sampling_idx}`, `ESS ${s.ess?.toFixed(1)}${s.resampled ? " ↻" : ""}`, s.trust);
     s.candidates.forEach((cand, i) => {
       const el = addNode(si, i, url(cand.thumb), kids[si][i] === 0, kids[si][i] > 1 ? "×" + kids[si][i] : null, cand.reward);
+      if (kids[si][i] === 0 && lit[si][i]) { el.classList.remove("pruned"); el.classList.add("gave"); }
       el.onmouseenter = () => { showInfo(`step ${s.sampling_idx}, slot ${i}`, cand); highlight(si, i); };
       nodes[si + ":" + i] = el;
     });
@@ -162,29 +177,34 @@ function render(trace) {
     nodes[steps.length + ":" + i] = el;
   });
 
-  // edge from candidate parents[s][i] at step s to slot i at step s+1
-  steps.forEach((s, si) => s.parents.forEach((p, i) => {
-    const x1 = X(si) + NODE, y1 = Y(p) + NODE / 2, x2 = X(si + 1), y2 = Y(i) + NODE / 2, mx = (x1 + x2) / 2;
+  // edge from candidate p at step `from` to its child in slot i after step si
+  const connect = (from, p, si, i, kind) => {
+    const x1 = X(from) + NODE, y1 = Y(p) + TALL / 2, x2 = X(si + 1), y2 = Y(i) + TALL / 2, mx = (x1 + x2) / 2;
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     path.setAttribute("d", `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`);
-    path.setAttribute("class", "edge");
+    path.setAttribute("class", kind);
     svg.appendChild(path);
-    edges.push({ si, from: p, to: i, path });
-  }));
+    edges.push({ si, to: i, path });
+  };
+  steps.forEach((s, si) => {
+    lightFrom[si].forEach((second, i) => { if (second) connect(...second, si, i, "edge light"); });
+    s.parents.forEach((p, i) => connect(si, p, si, i, "edge"));
+  });
 
   drawChart(steps, finals);
   if (finals.length) highlight(steps.length, best);
 
   function highlight(si, i) {
-    Object.values(nodes).forEach(e => e.classList.remove("hl"));
+    Object.values(nodes).forEach(e => e.classList.remove("hl", "lit"));
     edges.forEach(e => e.path.classList.remove("hl"));
     // walk back to the root
     let slot = i;
     nodes[si + ":" + slot]?.classList.add("hl");
     for (let s = si - 1; s >= 0; s--) {
       const p = steps[s].parents[slot];
-      edges.find(e => e.si === s && e.to === slot)?.path.classList.add("hl");
+      edges.filter(e => e.si === s && e.to === slot).forEach(e => e.path.classList.add("hl"));
       nodes[s + ":" + p]?.classList.add("hl");
+      if (lightFrom[s][slot]) nodes[lightFrom[s][slot].join(":")]?.classList.add("lit");
       slot = p;
     }
   }
@@ -202,7 +222,7 @@ function render(trace) {
   function addNode(si, i, src, pruned, badge, reward) {
     const d = document.createElement("div");
     d.className = "node" + (pruned ? " pruned" : "");
-    Object.assign(d.style, { left: X(si) + "px", top: Y(i) + "px", width: NODE + "px", height: NODE + "px" });
+    Object.assign(d.style, { left: X(si) + "px", top: Y(i) + "px", width: NODE + "px", height: TALL + "px" });
     if (src) d.innerHTML = `<img src="${src}" alt="">`;
     if (badge) d.innerHTML += `<span class="badge">${badge}</span>`;
     if (reward != null) d.innerHTML += `<span class="r">r=${(+reward).toFixed(3)}</span>`;

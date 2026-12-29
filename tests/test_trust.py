@@ -1,5 +1,8 @@
 """Trust curves, steady selection pressure, and the watch mode they are fitted on."""
 
+import json
+from dataclasses import asdict
+
 import numpy as np
 import pytest
 import torch
@@ -26,16 +29,14 @@ def runs():
     return [fake_watch_run(rng) for _ in range(50)]
 
 
-def test_trust_finds_who_can_see(runs, tmp_path):
+def test_trust_finds_who_can_see(runs):
     table = fit_trust(runs)
     light, face = table.steps[10]["light"], table.steps[10]["face"]
     assert light["slope"] == pytest.approx(0.5) and light["corr"] == pytest.approx(1.0)  # scores twice too large, order right
     assert 0 <= face["slope"] < 0.01 and abs(face["corr"]) < 0.2
     assert "diversity" not in table.steps[10]
 
-    path = str(tmp_path / "trust.json")
-    table.save(path)
-    assert TrustTable.load(path) == table
+    assert TrustTable.from_dict(json.loads(json.dumps(asdict(table)))) == table  # it can be saved and loaded
 
 
 def test_untrusted_judge_loses_its_vote(runs):
@@ -86,11 +87,11 @@ def test_steady_compares_with_the_last_selection_and_never_resamples_at_the_end(
     flat = lambda *v: torch.tensor(v).view(4, 1, 1, 1).expand(4, 3, 2, 2).clone()
     x = flat(0.0, 0.0, 0.0, 0.0)
     fkd.resample(sampling_idx=2, latents=x, x0_preds=x)  # all equal: nothing to select
-    assert not tracer.steps[0]["resampled"] and torch.equal(fkd.population_rs, torch.zeros(4))
+    assert not tracer.steps[0]["resampled"] and torch.equal(fkd.base, torch.zeros(4))
     x = flat(0.0, 0.1, 0.2, 5.0)
     out, _ = fkd.resample(sampling_idx=4, latents=x, x0_preds=x)
     assert tracer.steps[1]["resampled"] and tracer.steps[1]["ess"] == pytest.approx(1.5, abs=0.01)
-    assert torch.equal(fkd.population_rs, out.mean(dim=(1, 2, 3)))  # the new reference
+    assert torch.equal(fkd.base, out.mean(dim=(1, 2, 3)))  # the new reference
     x = flat(0.0, 0.0, 0.0, 9.0)
     fkd.resample(sampling_idx=8, latents=x, x0_preds=x)
     assert not tracer.steps[2]["resampled"] and tracer.steps[2]["parents"] == [0, 1, 2, 3]

@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import contextlib
+import io
 import time
 from dataclasses import asdict, dataclass
-from typing import Callable, Dict, List, Optional, Union
+from typing import Callable, Dict, List, Optional, Tuple, Union
 
 import torch
 
 from portrait_fk import rewards as reward_registry
+from portrait_fk.parts import SWAP_FROM, PartTable, Unfinished, coarse
 from portrait_fk.tracing import RunTracer
 from portrait_fk.trust import TrustTable
 
@@ -30,6 +33,7 @@ class SteerConfig:
     use_smc: bool = True
     # Beyond the official recipe (see portrait_fk/tracing.py):
     watch: bool = False  # score previews, never resample
+    swap_tests: Tuple[int, ...] = ()  # with watch: cut-offs between light and rest to try on the finished images
     ess_target: Optional[float] = None  # steady selection pressure; needs potential_type="diff"
     height: Optional[int] = None  # None = model default (512 for SD1.5)
     width: Optional[int] = None
@@ -61,9 +65,16 @@ class SteerConfig:
             reward_min_value=-1e6 if self.potential_type == "max" else 0.0,
             tracer=tracer,
             watch=self.watch,
+            swap_tests=self.swap_tests,
             ess_target=self.ess_target,
             **extra,
         )
+
+
+def signal_after(scheduler, step: int) -> float:
+    """How much of the clean picture is in the latents after this many steps, from 0 (only noise) to 1."""
+    later = scheduler.timesteps[step + 1:step + 2]
+    return float(scheduler.alphas_cumprod[int(later[0])] if len(later) else scheduler.final_alpha_cumprod) ** 0.5
 
 
 def steer(
@@ -73,11 +84,13 @@ def steer(
     cfg: SteerConfig = SteerConfig(),
     *,
     seed: int = 0,
-    negative_prompt: Optional[str] = "blurry, deformed, low quality, extra fingers",
+    negative_prompt: Optional[str] = "blurry, deformed, low quality, extra fingers, nude",
     ip_adapter_image_embeds: Optional[List[torch.Tensor]] = None,
     out_dir: Optional[str] = None,
     final_scorers: Optional[Dict[str, Callable]] = None,
     trust: Optional[TrustTable] = None,
+    parts: Optional[PartTable] = None,
+    given_light: Optional[torch.Tensor] = None,
     save_images: bool = True,
 ):
     """
@@ -86,7 +99,9 @@ def steer(
     Returns (pil_images, tracer). With out_dir set, writes trace.json, per-step
     thumbnails and final images for the viewer. With `trust`, early scores are
     translated into predicted final scores before particles are compared (needs a
-    CompositeReward, so that each judge can be translated separately).
+    CompositeReward, so that each judge can be translated separately). With `parts` as
+    well, every image is judged in the best light that any of them has, and its child can
+    take that light over. `given_light`, the latents of any picture, replaces that light.
     """
     if callable(reward):
         reward_registry.register("__run__", reward)
@@ -103,31 +118,47 @@ def steer(
     torch.manual_seed(seed)  # also seeds torch.multinomial inside resampling
     generator = torch.Generator(pipe.device).manual_seed(seed)
 
-    trust_args = {}
+    # the toy world's latents aren't images, so it brings its own idea of coarse; a slow machine can bring a quicker decoder
+    beyond = {"coarse": getattr(pipe, "coarse", coarse), "preview": getattr(pipe, "preview", None)}
+    if parts is not None and trust is None:
+        raise ValueError("parts needs trust: the two parts are compared on predicted final scores")
+    if given_light is not None and parts is None:
+        raise ValueError("given_light needs parts: they say how much of a picture is its light")
     if trust is not None:
-        trust_args = dict(
-            predict_final=lambda step, comps: reward_fn.combine(trust.predict(step, comps)), trust_corr=trust.corr
-        )
+        def predict_final(step, components):
+            predicted = trust.predict(step, components)
+            return {"all": reward_fn.combine(predicted)} if parts is None else parts.split(predicted, reward_fn.weights)
+
+        beyond.update(predict_final=predict_final, trust_corr=trust.corr)
+    if parts is not None:
+        beyond.update(cut=parts.cut, mixing_cost=parts.total_cost(reward_fn.weights), swap_from=round(SWAP_FROM * cfg.time_steps),
+                      signal=lambda step: signal_after(pipe.scheduler, step))
+        tracer.meta["parts"] = asdict(parts)
+        if given_light is not None:
+            beyond["given_light"] = Unfinished(given_light, torch.randn(given_light.shape, generator=torch.Generator().manual_seed(seed)).to(given_light))
 
     kwargs = {}
     if ip_adapter_image_embeds is not None:
         kwargs["ip_adapter_image_embeds"] = ip_adapter_image_embeds
 
+    memo = getattr(pipe, "memo", None)  # see portrait_fk/memo.py
+    saved_before = memo.saved_seconds if memo else 0.0
     t0 = time.time()
-    out = pipe(
-        prompt=[prompt] * n,
-        negative_prompt=[negative_prompt] * n if negative_prompt else None,
-        num_inference_steps=cfg.time_steps,
-        guidance_scale=cfg.guidance_scale,
-        eta=cfg.eta,
-        height=cfg.height,
-        width=cfg.width,
-        generator=generator,
-        fkd_args=cfg.fkd_args(reward_name, tracer, **trust_args),
-        **kwargs,
-    )
+    with contextlib.redirect_stdout(io.StringIO()):  # the official pipeline prints all its settings, every time
+        out = pipe(
+            prompt=[prompt] * n,
+            negative_prompt=[negative_prompt] * n if negative_prompt else None,
+            num_inference_steps=cfg.time_steps,
+            guidance_scale=cfg.guidance_scale,
+            eta=cfg.eta,
+            height=cfg.height,
+            width=cfg.width,
+            generator=generator,
+            fkd_args=cfg.fkd_args(reward_name, tracer, **beyond),
+            **kwargs,
+        )
     images = out.images if hasattr(out, "images") else out[0]
-    tracer.meta["wall_seconds"] = time.time() - t0 - tracer.own_seconds
+    tracer.meta["wall_seconds"] = time.time() - t0 - tracer.own_seconds + (memo.saved_seconds - saved_before if memo else 0.0)
 
     scores = {"reward": list(reward_fn(images, [prompt] * n))}
     if hasattr(reward_fn, "last_components"):

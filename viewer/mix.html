@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Every face in every light</title>
+<meta name="claude:search" content="An interactive contact sheet of portraits made by an image model. Four half-finished portraits of an invented person were each completed in the light of all four, which gives sixteen. The visitor picks a face and a light, sees both parents, and sees what each judge's score depends on. Dark photo page that takes on the colours of the chosen light. Also: portraits with two parents, light swap demo.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,500&family=Figtree:wght@400;600&display=swap">
+<style>
+  :root { color-scheme: dark; --ink: #fff; --soft: rgb(255 255 255 / .78); --line: rgb(255 255 255 / .24); --face: #6fe0cb; --light: #ffcf6b; --other: rgb(255 255 255 / .3); }
+  * { box-sizing: border-box; min-width: 0; }
+  body { margin: 0; background: #14100e; color: var(--ink); font: 16px/1.55 Figtree, system-ui, sans-serif; overflow-x: clip; }
+  /* The ground of the page is the light of the chosen portrait: the picture itself, with only its broadest colours left. */
+  .glow { position: fixed; inset: -18%; z-index: -1; background-size: 100% 100%; filter: blur(80px) brightness(.4) saturate(1.3); opacity: 0; transition: opacity .7s; }
+  .glow.on { opacity: 1; }
+  .page { max-width: 1240px; margin: 0 auto; padding: 28px 20px 64px; }
+  h1, h2 { font-family: "Bodoni Moda", Didot, Georgia, serif; font-weight: 500; line-height: 1.06; margin: 0; text-wrap: balance; }
+  h1 { font-size: clamp(36px, 5.2vw, 54px); }
+  h2 { font-size: clamp(26px, 3vw, 34px); }
+  p { margin: 10px 0 0; max-width: 66ch; }
+  .soft { color: var(--soft); }
+  nav, .choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+  nav button, .choices button { min-height: 44px; padding: 0 16px; border: 1px solid var(--line); border-radius: 22px; background: rgb(0 0 0 / .22); }
+  button[aria-pressed="true"] { background: var(--ink); color: #14100e; }
+  button:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+  main { display: grid; grid-template: "sheet family" auto "sheet words" 1fr / minmax(0, 1.12fr) minmax(0, 1fr); gap: 0 36px; margin-top: 24px; align-items: start; }
+  .sheet { grid-area: sheet; }
+  .words { grid-area: words; }
+
+  #sheet { display: grid; grid-template-columns: 26px repeat(4, minmax(0, 1fr)); gap: 7px; }
+  #sheet .by-light { height: 44px; border-radius: 8px; overflow: hidden; position: relative; font-size: 14px; }
+  #sheet .by-light i { position: absolute; inset: -14px; background-size: 100% 100%; filter: blur(9px) brightness(.62); }
+  #sheet .by-light span { position: relative; }
+  #sheet .by-face { writing-mode: vertical-rl; transform: rotate(180deg); font-size: 14px; border-radius: 8px; background: rgb(0 0 0 / .22); }
+  .cell { position: relative; border-radius: 8px; outline: 3px solid transparent; outline-offset: -1px; line-height: 0; }
+  #sheet .cell[aria-pressed="true"] { background: none; }
+  .cell img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 8px; }
+  .cell.face { outline-color: var(--face); }
+  .cell.light { outline-color: var(--light); }
+  .cell[aria-pressed="true"] { outline-color: var(--ink); outline-width: 4px; }
+  .cell.own::after, .dot { content: ""; width: 9px; height: 9px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px rgb(0 0 0 / .45); }
+  .cell.own::after { position: absolute; top: 9px; left: 9px; }
+  .dot { display: inline-block; margin: 0 6px 1px 2px; }
+
+  .family { grid-area: family; display: grid; grid-template-columns: minmax(0, 2.4fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+  .family img { display: block; width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 10px; }
+  figure { margin: 0 0 12px; }
+  figure img { border: 3px solid var(--face); }
+  figure + figure img { border-color: var(--light); }
+  figcaption { font-size: 14px; margin-top: 4px; color: var(--soft); }
+  #what { font-family: "Bodoni Moda", Didot, Georgia, serif; font-size: 27px; line-height: 1.15; margin-top: 14px; }
+
+  section { margin-top: 56px; border-top: 1px solid var(--line); padding-top: 26px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 20px 48px; }
+  .rows { display: grid; gap: 14px; align-content: center; }
+  .row { display: grid; grid-template-columns: 96px minmax(0, 1fr) 168px; gap: 14px; align-items: center; }
+  .row > :last-child { font-size: 15px; font-variant-numeric: tabular-nums; }
+  .bar { display: flex; gap: 2px; height: 22px; border-radius: 5px; overflow: hidden; background: var(--other); }
+  .bar i { background: var(--c); width: var(--w); }
+  .key { display: inline-block; width: 11px; height: 11px; border-radius: 3px; background: var(--c); margin: 0 5px 0 0; }
+  #steps .row { grid-template-columns: 178px minmax(0, 1fr) 62px; }
+  .scale { position: relative; height: 26px; }
+  .scale::before { content: ""; position: absolute; left: var(--zero); top: -7px; bottom: -7px; border-left: 1px dashed var(--soft); }
+  .scale i { position: absolute; top: 12px; height: 3px; left: var(--low); width: var(--long); background: var(--soft); border-radius: 2px; }
+  .scale b { position: absolute; top: 6px; left: var(--mid); width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: var(--ink); }
+  a { color: inherit; }
+  @media (max-width: 860px) { main { column-gap: 20px; } section { grid-template-columns: minmax(0, 1fr); } }
+  @media (max-width: 640px) { main { grid-template: "family" "sheet" "words" / minmax(0, 1fr); } .family { margin-bottom: 8px; } figure { margin-bottom: 6px; } }
+  @media (max-width: 560px) { .page { padding: 20px 14px 48px; } #sheet { gap: 4px; } .row { grid-template-columns: 74px minmax(0, 1fr); } .row > :last-child { grid-column: 2; } #steps .row { grid-template-columns: minmax(0, 1fr) 62px; } #steps .row > :first-child { grid-column: 1 / -1; } #steps .row > :last-child { grid-column: auto; } }
+  @media (prefers-reduced-motion: reduce) { .glow { transition: none; } }
+</style>
+</head>
+<body>
+<div class="glow"></div><div class="glow"></div>
+<div class="page">
+  <header>
+    <h1>Every face in every light</h1>
+    <p id="story">Four half-finished portraits hold sixteen finished ones. Choose a face and a light.</p>
+    <nav id="looks" aria-label="Scenes"></nav>
+  </header>
+  <main id="main" hidden>
+    <div class="family">
+      <img id="big" alt="">
+      <div>
+        <figure><img id="face" alt=""><figcaption>its face</figcaption></figure>
+        <figure><img id="light" alt=""><figcaption>its light</figcaption></figure>
+      </div>
+    </div>
+    <div class="sheet">
+      <div id="sheet"></div>
+      <p class="soft"><i class="dot"></i>marks the four portraits as they were. The page takes on the light you choose.</p>
+    </div>
+    <div class="words">
+      <p id="what" aria-live="polite"></p>
+      <p id="gain" class="soft"></p>
+      <div class="choices" id="choices"></div>
+    </div>
+  </main>
+  <section id="who" hidden>
+    <div>
+      <h2>What does each judge look at?</h2>
+      <p>Three programs score all sixteen portraits: one compares the face with the reference, one measures the light, one rates the picture. The bars show what their scores depend on.</p>
+      <p class="soft">If the scores were only luck, face and light would get about 20% each.</p>
+    </div>
+    <div class="rows" id="judges"></div>
+  </section>
+  <section>
+    <div>
+      <h2>Why take a portrait apart?</h2>
+    </div>
+    <div>
+      <p style="margin-top: 0">An image model turns noise into a picture step by step. Steering makes several pictures at once, scores them while they are still a blur, and drops the weak ones. The usual recipe adds all scores up, so a perfect face in bad light is thrown away.</p>
+      <p>Here, every face is judged in the best light that any of the portraits has. At 60% of the way it gets that light, and the model finishes both halves as one picture. A judge also has no say until its early scores have proved right.</p>
+    </div>
+  </section>
+  <section id="help" hidden>
+    <div>
+      <h2>Does it help?</h2>
+      <p id="verdict"></p>
+      <p class="soft" id="marks">The marks come from judges that take no part in steering. <a href="https://github.com/tdixit547/fk-portrait-steering">Code, all numbers and the closest related work</a></p>
+    </div>
+    <div class="rows" id="steps"></div>
+  </section>
+</div>
+<script>
+{
+  // Pictures made by `python scripts/two_parent_test.py grid`, and the numbers of an experiment. ?set=../folder shows another set.
+  const folder = new URLSearchParams(location.search).get("set") || "../docs/mix", results = "../docs/results/numbers.json";
+  const $ = id => document.getElementById(id), four = [0, 1, 2, 3];
+  const load = async path => { const answer = await fetch(path); if (!answer.ok) throw new Error(path); return answer.json(); };
+  const make = (tag, props = {}, ...inside) => { const e = Object.assign(document.createElement(tag), props); e.append(...inside); return e; };
+  const styled = (e, values) => { for (const [k, v] of Object.entries(values)) e.style.setProperty(k, v); return e; };
+  const signed = x => (x < 0 ? "−" : "+") + Math.abs(x).toFixed(2), name = look => look.replace(/[^a-z0-9]+/gi, "-");
+  const judges = { identity: "Likeness", lighting: "Light", quality: "Quality" };
+  let grids = [], now = null, chosen = null, front = 0;
+
+  const at = (face, light) => now.portraits.find(p => p.face === face && p.light === light);
+  const total = p => Object.keys(judges).reduce((sum, k) => sum + now.weights[k] * p.scores[k], 0);
+  const best = portraits => portraits.reduce((a, b) => (total(b) > total(a) ? b : a));
+  const originals = () => four.map(i => at(i, i));
+  const url = p => `${folder}/${now.folder}/${p.image}`;
+
+  function choose(p) {
+    const glow = document.querySelectorAll(".glow"), own = p.face === p.light, source = url(at(p.light, p.light));
+    if (!chosen || url(chosen) !== url(p)) {
+      front ^= 1;
+      glow[front].style.backgroundImage = `url("${source}")`;
+      glow[front].classList.add("on"); glow[front ^ 1].classList.remove("on");
+    }
+    chosen = p;
+    for (const cell of document.querySelectorAll(".cell")) {
+      const face = +cell.dataset.face, light = +cell.dataset.light, mine = face === light;
+      cell.className = "cell" + (mine ? " own" : "") + (mine && face === p.face ? " face" : "") + (mine && light === p.light && !own ? " light" : "");
+      cell.setAttribute("aria-pressed", face === p.face && light === p.light);
+    }
+    $("what").textContent = own ? `Portrait ${p.face + 1}, as it was` : `Face ${p.face + 1} in light ${p.light + 1}`;
+    $("big").src = url(p); $("big").alt = $("what").textContent;
+    $("face").src = url(at(p.face, p.face)); $("face").alt = `portrait ${p.face + 1}`;
+    $("light").src = source; $("light").alt = `portrait ${p.light + 1}`;
+    if (now.weights) $("gain").textContent = p === best(originals()) ? "The judges like this one best of the four originals."
+      : `The three judges together: ${signed(total(p) - total(best(originals())))} compared with the best original. 1 is the usual difference between two portraits.`;
+  }
+
+  function dependsOn(judge) {  // the same sums as who_decides in scripts/two_parent_test.py
+    const score = (face, light) => at(face, light).scores[judge], mean = list => list.reduce((a, b) => a + b, 0) / list.length;
+    const all = mean(now.portraits.map(p => p.scores[judge])), square = x => (x - all) ** 2, sum = list => list.reduce((a, b) => a + b, 0);
+    const everything = sum(now.portraits.map(p => square(p.scores[judge]))) || 1;
+    return [f => mean(four.map(l => score(f, l))), l => mean(four.map(f => score(f, l)))].map(of => Math.round(400 * sum(four.map(i => square(of(i)))) / everything));
+  }
+
+  function show(grid) {
+    now = grid; chosen = null;
+    $("story").textContent = `Four portraits of one invented person were ${Math.round(100 * grid.finished)}% finished. Then each was completed in the light of all four, with nothing else changed. That makes sixteen. Choose a face and a light.`;
+    for (const button of $("looks").children) button.setAttribute("aria-pressed", button.textContent === grid.look);
+    const cells = [], sheet = [make("span")];
+    for (const light of four) {
+      const swatch = make("i"); swatch.style.backgroundImage = `url("${url(at(light, light))}")`;
+      sheet.push(make("button", { className: "by-light", onclick: () => choose(at(chosen.face, light)) }, swatch, make("span", { textContent: `light ${light + 1}` })));
+    }
+    for (const face of four) {
+      sheet.push(make("button", { className: "by-face", textContent: `face ${face + 1}`, onclick: () => choose(at(face, chosen.light)) }));
+      for (const light of four) {
+        const p = at(face, light), cell = make("button", { ariaLabel: `face ${face + 1} in light ${light + 1}`, onclick: () => choose(p) }, make("img", { src: url(p), alt: "" }));
+        cell.className = "cell"; cell.dataset.face = face; cell.dataset.light = light;
+        cell.onkeydown = event => {
+          const [down, right] = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [-1, 0], ArrowDown: [1, 0] }[event.key] || [];
+          const next = cells.find(c => +c.dataset.face === face + down && +c.dataset.light === light + right);
+          if (next) { event.preventDefault(); next.focus(); next.click(); }
+        };
+        cells.push(cell); sheet.push(cell);
+      }
+    }
+    $("sheet").replaceChildren(...sheet);
+    if (now.weights) $("choices").replaceChildren(
+      make("button", { textContent: "Best of the 4 originals", onclick: () => choose(best(originals())) }),
+      make("button", { textContent: "Best of all 16", onclick: () => choose(best(now.portraits)) }));
+    $("judges").replaceChildren(...Object.entries(judges).map(([k, title]) => {
+      const [face, light] = dependsOn(k), part = (c, w) => styled(make("i"), { "--c": c, "--w": `${w}%` }), key = c => styled(make("i", { className: "key" }), { "--c": c });
+      return make("div", { className: "row" }, make("span", { textContent: title }), make("div", { className: "bar" }, part("var(--face)", face), part("var(--light)", light)),
+        make("span", {}, key("var(--face)"), `face ${face}%  `, key("var(--light)"), `light ${light}%`));
+    }));
+    $("main").hidden = $("who").hidden = false;
+    const wish = now.weights ? best(now.portraits) : at(0, 1);
+    choose(wish);
+  }
+
+  function showResults(num) {
+    const pick = (a, b) => num.comparisons[a]?.[b]?.overall, main = pick("two_parents", "official");
+    const steps = [["Equal pressure at every check", pick("steady", "official")], ["Judges count once they can see", pick("trust", "steady")],
+      ["Light and face chosen apart", pick("two_parents", "trust")], ["All three together", main]].filter(([, c]) => c);
+    if (!main) return;
+    const outcome = main.low > 0 ? "a clear gain" : main.high < 0 ? "clearly worse" : "too small a difference to be sure";
+    $("verdict").textContent = `On ${main.runs} matched runs with ${main.faces} invented people, the whole method scored ${signed(main.diff)} standard deviations against the published recipe `
+      + `(95% interval ${signed(main.low)} to ${signed(main.high)}): ${outcome}. Its portrait was better in ${Math.round(100 * main.win_rate)}% of the runs.` + (num.toy ? " These are cartoon portraits, not real ones." : "");
+    const low = Math.min(0, ...steps.map(([, c]) => c.low)) - .05, high = Math.max(0, ...steps.map(([, c]) => c.high)) + .05, x = v => `${100 * (v - low) / (high - low)}%`;
+    $("steps").replaceChildren(...steps.map(([title, c]) => make("div", { className: "row" }, make("span", { textContent: title }),
+      styled(make("div", { className: "scale" }, make("i"), make("b")), { "--zero": x(0), "--low": x(c.low), "--long": `${100 * (c.high - c.low) / (high - low)}%`, "--mid": x(c.diff) }),
+      make("span", { textContent: signed(c.diff) }))), make("p", { className: "soft", textContent: "Overall mark, in standard deviations, with 95% intervals. Dashed: no difference." }));
+    $("help").hidden = false;
+  }
+
+  (async () => {
+    try {
+      grids = await Promise.all((await load(`${folder}/grids.json`)).map(async f => ({ folder: f, ...(await load(`${folder}/${f}/grid.json`)) })));
+      $("looks").replaceChildren(...grids.map(grid => make("button", { textContent: grid.look, onclick: () => { location.hash = name(grid.look); } })));
+      const go = () => show(grids.find(g => name(g.look) === location.hash.slice(1)) || grids[0]);
+      addEventListener("hashchange", go); go();
+    } catch (error) {
+      console.error(error);
+      $("story").textContent = "No portraits found. Run `python -m http.server` in the project folder and open http://localhost:8000/viewer/mix.html";
+    }
+    load(new URLSearchParams(location.search).get("numbers") || results).then(showResults).catch(() => {});  // the page works without them
+  })();
+}
+</script>
+</body>
+</html>

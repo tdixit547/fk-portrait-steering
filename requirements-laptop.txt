@@ -1,0 +1,21 @@
+# For real portraits without an NVIDIA GPU (portrait_fk/laptop.py). scripts/setup_laptop.sh installs all of it,
+# including insightface, which has no ready-made package for Windows.
+diffusers==0.32.2
+transformers>=4.41,<4.48
+accelerate>=1.2
+huggingface_hub>=0.26,<0.30
+peft>=0.13,<0.15
+openvino>=2026.5
+onnx
+onnxruntime
+opencv-python-headless
+scikit-image
+scikit-learn
+easydict
+pandas
+scipy
+matplotlib
+pillow
+psutil
+pytest
+timm>=1.0

@@ -92,10 +92,11 @@ def lighting():
 
 def likeness():
     import cv2
-    from insightface.utils import face_align
     from sklearn.datasets import fetch_olivetti_faces
 
-    from portrait_fk.rewards.identity import FaceAnalyzer
+    from portrait_fk.rewards.identity import FaceAnalyzer, import_insightface
+
+    face_align = import_insightface().utils.face_align
 
     photos = fetch_olivetti_faces().images.reshape(40, 10, 64, 64)[:20, :9]
     mean, sd = photos.mean((0, 1)), photos.std()

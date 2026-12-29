@@ -27,6 +27,7 @@ def load_faceid_adapter(pipe, scale: float = 0.6, state_dict=None):
         image_encoder_folder=None,
     )
     pipe.set_ip_adapter_scale(scale)
+    pipe.fuse_lora(components=["unet"])  # the same answers with less work per step
     return pipe
 
 

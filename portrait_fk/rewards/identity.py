@@ -2,9 +2,23 @@
 
 from __future__ import annotations
 
+import sys
+import types
 from typing import List, Optional
 
 import numpy as np
+
+
+def import_insightface():
+    """
+    insightface without its 3D mask tool, which nothing here uses. That tool needs a dozen more
+    packages and a C++ compiler, and doubles the time and memory for loading the library.
+    """
+    sys.modules.setdefault("insightface.app.mask_renderer", types.ModuleType("insightface.app.mask_renderer"))
+    import insightface.model_zoo.arcface_onnx
+    import insightface.model_zoo.retinaface
+
+    return insightface
 
 
 class FaceAnalyzer:
@@ -20,10 +34,9 @@ class FaceAnalyzer:
     _cache = {}
 
     def __init__(self, model_name: str = "buffalo_l"):
-        from insightface.app import FaceAnalysis
-
         if model_name not in FaceAnalyzer._cache:
-            app = FaceAnalysis(name=model_name, allowed_modules=["detection", "recognition"], providers=["CUDAExecutionProvider", "CPUExecutionProvider"])
+            providers = ["CUDAExecutionProvider", "CPUExecutionProvider"]
+            app = import_insightface().app.FaceAnalysis(name=model_name, allowed_modules=["detection", "recognition"], providers=providers)
             app.prepare(ctx_id=0, det_size=(self.DET_SIZES[0],) * 2)
             FaceAnalyzer._cache[model_name] = app
         self.app = FaceAnalyzer._cache[model_name]

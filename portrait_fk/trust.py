@@ -15,8 +15,7 @@ the same run. No training is involved, and the watch runs double as the best-of-
 
 from __future__ import annotations
 
-import json
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from typing import Dict, List
 
 import numpy as np
@@ -45,14 +44,9 @@ class TrustTable:
     def corr(self, step: int) -> Dict[str, float]:
         return {judge: fit["corr"] for judge, fit in self.steps.get(step, {}).items()}
 
-    def save(self, path: str) -> None:
-        with open(path, "w") as f:
-            json.dump(asdict(self), f, indent=2)
-
     @classmethod
-    def load(cls, path: str) -> "TrustTable":
-        with open(path) as f:
-            d = json.load(f)
+    def from_dict(cls, d: dict) -> "TrustTable":
+        """From what was once saved as JSON, which turns the step numbers into text."""
         return cls(steps={int(k): v for k, v in d["steps"].items()}, scale=d["scale"])
 
 

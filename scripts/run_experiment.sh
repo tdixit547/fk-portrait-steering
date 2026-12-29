@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# The whole experiment on a GPU: checks, reference faces, plain and steered runs, report, zip.
+# The whole experiment on a GPU: checks, reference faces, plain and steered runs, report, and every face in every light.
+# What is worth taking home is then packed into OUT.zip.
 #
-#   QUICK=1 bash scripts/run_experiment.sh OUT    32 images into OUT_quick: tries every part, predicts the full time
-#   bash scripts/run_experiment.sh OUT            1,536 images; run it again after a disconnect, it continues
+#   QUICK=1 bash scripts/run_experiment.sh OUT    40 images into OUT_quick: tries every part, predicts the full time
+#   bash scripts/run_experiment.sh OUT            1,920 images; run it again after a disconnect, it continues
 #   EXTRAS=1 bash scripts/run_experiment.sh OUT   afterwards: the diversity penalty, and steering without FaceID
+#
+# Run scripts/setup_gpu.sh first. No NVIDIA GPU? See scripts/run_laptop.sh.
 #
 # Use an OUT folder that survives a disconnect, e.g. on Google Drive.
 set -euo pipefail
@@ -20,8 +23,8 @@ if not torch.cuda.is_available():
 print("GPU:", torch.cuda.get_device_name(0))
 PY
 
-[ -d third_party/Fk-Diffusion-Steering ] || bash scripts/setup_vendor.sh
-if [ "$QUICK" = 1 ]; then python -m pytest -q tests/test_tracing.py tests/test_numerics.py tests/test_trust.py tests/test_judges.py; fi
+bash scripts/setup_vendor.sh
+if [ "$QUICK" = 1 ]; then python -m pytest -q tests/test_tracing.py tests/test_numerics.py tests/test_trust.py tests/test_parts.py tests/test_judges.py; fi
 
 # The faces are kept next to the results, so a restart uses the same ones.
 if [ ! -d "$OUT/faces" ]; then
@@ -42,12 +45,13 @@ experiment() { python -m portrait_fk.eval.experiment --faces "$OUT/faces" "$@"; 
 if [ "$QUICK" = 1 ]; then
   experiment --out "$OUT" --max-faces 2 --max-prompts 1 --seeds 1 --pool 1
 elif [ "$EXTRAS" = 1 ]; then
-  experiment --out "$OUT" --methods official steady trust trust_diverse
-  experiment --out "$OUT/no_faceid" --no-faceid --methods official trust --seeds 2
+  experiment --out "$OUT" --methods official steady trust two_parents trust_diverse
+  experiment --out "$OUT/no_faceid" --no-faceid --methods official two_parents --seeds 2
   python -m portrait_fk.eval.report "$OUT/no_faceid" > /dev/null
 else
   experiment --out "$OUT"
 fi
 
 python -m portrait_fk.eval.report "$OUT"
-python -c "import shutil, sys; print('zipped', shutil.make_archive('fk_results', 'zip', sys.argv[1]))" "$OUT"
+python scripts/two_parent_test.py --out "$OUT/mix" grid --faces "$OUT/faces" --time-steps 50 --calibration "$OUT/calibration.json"
+python scripts/pack_results.py "$OUT" "$OUT.zip"

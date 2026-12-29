@@ -11,10 +11,15 @@ Lineage convention (used by viewer/index.html):
   parents[s][i]   = index of the step-s candidate copied into slot i
   edge            = (s, parents[s][i]) -> (s+1, i)
   the final image in slot i descends from candidate parents[last][i]
+  light_from[s][i] = the second parent, if that child gets its light from someone else:
+                     [step, slot] of the candidate, which may be from an earlier step,
+                     or "given" for a picture from outside
 
 Options that go beyond the official recipe (all off by default):
-  watch          score every preview but never resample (baseline + trust-curve data)
-  predict_final  turn early scores into predicted final scores (see portrait_fk/trust.py)
+  watch          score every preview but never resample (baseline + calibration data)
+  swap_tests     at the end of a watched run, swap the light between finished images and score them
+  predict_final  turn early scores into predicted final scores, for the whole image or for its
+                 light and the rest of it separately (see portrait_fk/trust.py and parts.py)
   ess_target     choose the selection strength at each check, instead of a fixed lambda
 """
 
@@ -25,10 +30,12 @@ import os
 import time
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Sequence
 
 import numpy as np
 import torch
+
+from portrait_fk.parts import Unfinished, coarse, mix
 
 
 class PotentialType(Enum):  # mirrors vendored fkd_class.PotentialType
@@ -198,12 +205,20 @@ class TracedFKD:
         reward_fn: Callable[[torch.Tensor], torch.Tensor],
         reward_min_value: float = 0.0,
         latent_to_decode_fn: Callable[[torch.Tensor], torch.Tensor] = lambda x: x,
+        preview: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,  # a quicker decoder for the checks
         device: Optional[torch.device] = None,  # vendored pipelines don't pass one
         tracer: Optional[RunTracer] = None,
         ess_threshold: float = 0.5,
         watch: bool = False,
-        predict_final: Optional[Callable[[int, Dict[str, List[float]]], List[float]]] = None,
+        swap_tests: Sequence[int] = (),  # cut-offs between light and rest to try, see parts.py
+        predict_final: Optional[Callable[[int, Dict[str, List[float]]], Dict[str, List[float]]]] = None,
         trust_corr: Optional[Callable[[int], Dict[str, float]]] = None,  # recorded for the viewer
+        coarse: Callable[[torch.Tensor, int], torch.Tensor] = coarse,  # which part of a picture is its light, see parts.py
+        cut: Optional[int] = None,
+        signal: Callable[[int], float] = lambda step: 0.0,  # how much of the clean picture is in the latents after a step
+        mixing_cost: float = 0.0,  # expected change in score from mixing itself, 0 or less
+        swap_from: int = 0,  # the light changes hands from this step on
+        given_light: Optional[Unfinished] = None,  # any picture: everyone gets its light, instead of the best one among them
         ess_target: Optional[float] = None,
         max_strength: float = 20.0,
         **kwargs,
@@ -219,15 +234,26 @@ class TracedFKD:
         self.resampling_t_end = resampling_t_end
         self.time_steps = time_steps
         self.reward_fn = reward_fn
-        self.latent_to_decode_fn = latent_to_decode_fn
+        self.decode = preview or latent_to_decode_fn
         self.device = device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
         self.tracer = tracer
         self.ess_threshold = ess_threshold
         self.watch = watch
+        self.swap_tests = swap_tests
         self.predict_final = predict_final
         self.trust_corr = trust_corr
+        self.coarse = coarse
+        self.cut = cut
+        self.signal = signal
+        self.mixing_cost = mixing_cost
+        self.swap_from = swap_from
         self.ess_target = ess_target
         self.max_strength = max_strength
+        self.base = torch.zeros(num_particles, device=device)  # steady selection: each particle's score when it was last selected
+        self.best_light: Optional[dict] = None  # the best light on offer: its predicted score, its owner's picture and where it was seen
+        if given_light is not None:
+            self.best_light = {"score": torch.tensor(1e3, device=device), "picture": given_light, "from": "given"}  # beats every other
+        self.has_best = torch.zeros(num_particles, dtype=torch.bool, device=device)  # who has it already
 
         self.population_rs = torch.ones(num_particles, device=device) * reward_min_value
         self.log_product_of_potentials = torch.zeros(num_particles, device=device)
@@ -252,31 +278,34 @@ class TracedFKD:
         if self.device.type == "cuda":
             torch.cuda.synchronize()  # so that pending denoising work isn't counted as checking time
         t0 = time.time()
-        population_images = self.latent_to_decode_fn(x0_preds)
+        population_images = self.decode(x0_preds)
         rs_candidates = self.reward_fn(population_images).to(self.device).float()
         raw_rewards = rs_candidates.tolist()
         is_last = sampling_idx == self.time_steps - 1
 
         extra = {}
+        scores = {"all": rs_candidates}
         if self.predict_final is not None and not is_last:  # at the last step the preview is the final image
             predicted = self.predict_final(sampling_idx, self.tracer.component_source())
-            rs_candidates = torch.tensor(predicted, dtype=torch.float32, device=self.device)
+            scores = {part: torch.tensor(v, dtype=torch.float32, device=self.device) for part, v in predicted.items()}
+            rs_candidates = sum(scores.values())
             if self.trust_corr is not None:
                 extra["trust"] = self.trust_corr(sampling_idx)
 
-        if self.watch:
+        indices = torch.arange(self.num_particles, device=self.device)
+        relit = torch.zeros(self.num_particles, dtype=torch.bool, device=self.device)
+        do_resample = False
+        if self.ess_target is not None and not is_last:
+            own = indices
+            rs_candidates, normalized_w, indices, relit = self._steady_selection(sampling_idx, scores, latents, x0_preds, extra)
+            do_resample = bool(relit.any()) or not torch.equal(indices, own)
+        elif self.watch or self.ess_target is not None:
+            # watching, or the end of steady steering, where the best finished image is simply picked afterwards
             normalized_w = torch.full((self.num_particles,), 1.0 / self.num_particles, device=self.device)
-            log_w, do_resample = torch.zeros_like(normalized_w), False
-        elif self.ess_target is not None:
-            log_w, normalized_w, do_resample = self._steady_weights(rs_candidates, is_last, extra)
         else:
             rs_candidates, log_w, normalized_w, do_resample = self._official_weights(rs_candidates, is_last)
-        ess = (1.0 / normalized_w.pow(2).sum()).item()
-
-        if do_resample:
-            indices = torch.multinomial(normalized_w, num_samples=self.num_particles, replacement=True)
-        else:
-            indices = torch.arange(self.num_particles, device=normalized_w.device)
+            if do_resample:
+                indices = torch.multinomial(normalized_w, num_samples=self.num_particles, replacement=True)
 
         if self.tracer is not None:
             self.tracer.meta["check_seconds"] = self.tracer.meta.get("check_seconds", 0.0) + time.time() - t0
@@ -286,20 +315,24 @@ class TracedFKD:
                 rewards=rs_candidates.tolist(),
                 raw_rewards=raw_rewards,
                 weights=normalized_w.tolist(),
-                ess=ess,
+                ess=(1.0 / normalized_w.pow(2).sum()).item(),
                 resampled=do_resample,
                 parents=indices.tolist(),
                 **extra,
             )
+            if self.watch and is_last and self.swap_tests:
+                self._swap_test(x0_preds)
 
-        if do_resample:
+        if self.ess_target is None:
             self.population_rs = rs_candidates[indices]
-            self.log_product_of_potentials = (self.log_product_of_potentials + log_w)[indices]
-            return latents[indices], population_images[indices]
-
-        if self.ess_target is None:  # with ess_target, keep comparing against the last actual selection
-            self.population_rs = rs_candidates
-        return latents, population_images
+            if do_resample:
+                self.log_product_of_potentials = (self.log_product_of_potentials + log_w)[indices]
+        if not do_resample:
+            return latents, population_images
+        children = latents[indices]
+        if relit.any():
+            children[relit] = mix(self.best_light["picture"].at(self.signal(sampling_idx))[None], children[relit], self.cut, self.coarse)
+        return children, population_images[indices]
 
     def _official_weights(self, rs_candidates, is_last):
         """Same weights as the official FKD, computed in log space: multiplying exp(lambda * r)
@@ -329,16 +362,51 @@ class TracedFKD:
             do_resample = ess < self.ess_threshold * self.num_particles
         return rs_candidates, log_w, normalized_w, do_resample
 
-    def _steady_weights(self, scores, is_last, extra):
+    def _steady_selection(self, sampling_idx: int, scores: Dict[str, torch.Tensor], latents: torch.Tensor, x0_preds: torch.Tensor, extra: dict):
         """
         Same selection pressure at every check: weigh each particle by its improvement since the
-        last selection, at the strength that leaves `ess_target` effective particles. The last
-        step never resamples, because the best finished image is simply picked afterwards.
+        last selection, at the strength that leaves `ess_target` effective particles.
+
+        With scores for {"light", "rest"}, a particle is judged by the best child it could have: its
+        rest in its own light, or in the best light on offer minus what mixing costs. So a good face
+        in bad light is no longer thrown away. Where mixing costs more than it brings, particles are
+        simply judged as they are.
+
+        Children get the light once this no longer changes their face, from step `swap_from` on.
+        Until then the best light is remembered, even if its owner is dropped.
         """
-        gain = torch.nan_to_num(scores - self.population_rs, nan=-1e30)
-        if is_last:
-            return torch.zeros_like(gain), torch.softmax(torch.zeros_like(gain), dim=0), False
-        weights, strength = weights_for_ess(gain, self.ess_target, self.max_strength)
-        extra["strength"] = strength
-        ess = (1.0 / weights.pow(2).sum()).item()
-        return strength * gain, weights, ess < self.ess_threshold * self.num_particles
+        n = self.num_particles
+        parents = torch.arange(n, device=self.device)
+        relit = torch.zeros(n, dtype=torch.bool, device=self.device)
+        if "light" in scores:
+            light = torch.nan_to_num(scores["light"], nan=-1e30)
+            i = int(light.argmax())
+            if self.best_light is None or self.has_best.any() or light[i] > self.best_light["score"]:  # a living owner has the newer score
+                picture = Unfinished.of(latents[i], x0_preds[i], self.signal(sampling_idx))
+                self.best_light = {"score": light[i], "picture": picture, "from": [len(self.tracer.steps), i]}
+                self.has_best = parents == i
+            offer = torch.where(self.has_best, -1e30, self.best_light["score"] + self.mixing_cost)
+            score, wants = scores["rest"] + torch.maximum(light, offer), offer > light
+        else:
+            score = scores["all"]
+        weights, extra["strength"] = weights_for_ess(torch.nan_to_num(score - self.base, nan=-1e30), self.ess_target, self.max_strength)
+        if (1.0 / weights.pow(2).sum()).item() < self.ess_threshold * n:
+            parents = torch.multinomial(weights, n, replacement=True)
+            self.base = score[parents]
+        if "light" in scores:
+            if sampling_idx >= self.swap_from:
+                relit = wants[parents]
+            self.has_best = self.has_best[parents] | relit
+            extra["light_from"] = [self.best_light["from"] if r else None for r in relit.tolist()]
+        return score, weights, parents, relit
+
+    def _swap_test(self, finished: torch.Tensor) -> None:
+        """Swap the light between finished images and let the judges score the results: whose score does the child get?"""
+        n = self.num_particles
+        rest = torch.arange(n, device=self.device)
+        tests = []
+        for k, cut in enumerate(self.swap_tests):
+            light = (rest + 1 + k % (n - 1)) % n
+            self.reward_fn(self.decode(mix(finished[light], finished, cut, self.coarse)))
+            tests.append({"cut": cut, "light": light.tolist(), "rest": rest.tolist(), "components": dict(self.tracer.component_source())})
+        self.tracer.meta["swap_tests"] = tests

@@ -6,14 +6,16 @@ The main experiment, in two stages.
   2. steered  The same faces, prompts and seeds under each steering method:
                 official       the paper's recipe: running-max potential, fixed strength
                 steady         same selection pressure at every check, early scores at face value
-                trust          steady + early scores translated by the trust curves  <- the new idea
+                trust          steady + WHEN: early scores translated by the trust curves
+                two_parents    trust + WHERE: every face judged in the best light on offer, which its child then gets
                 trust_diverse  trust + the pairwise diversity penalty (optional extra)
 
-Trust curves and scales used for one face are always fitted on the *other* faces.
+Whatever is measured for steering towards one face is always fitted on the *other* faces.
 
-    python -m portrait_fk.eval.experiment --out runs/main           # GPU
-    python -m portrait_fk.eval.experiment --out runs/toy --toy      # laptop rehearsal, about a minute
-    python -m portrait_fk.eval.report runs/main                     # numbers, tables and charts
+    python -m portrait_fk.eval.experiment --out runs/main               # NVIDIA GPU
+    python -m portrait_fk.eval.experiment --out runs/laptop --laptop    # smaller model, no NVIDIA GPU needed
+    python -m portrait_fk.eval.experiment --out runs/toy --toy          # cartoon rehearsal, about a minute
+    python -m portrait_fk.eval.report runs/main                         # numbers, tables and charts
 
 Finished runs are skipped on restart, and seeds are the outer loop, so stopping early still
 leaves a balanced (interim) result.
@@ -28,10 +30,11 @@ import os
 import time
 import zlib
 from collections import Counter
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Dict, List
 
 from portrait_fk.generate import SteerConfig, steer
+from portrait_fk.parts import CUTS, PartTable, best_cut
 from portrait_fk.tracing import final_components, lineage_roots, load_trace
 from portrait_fk.trust import TrustTable, balanced_weights, fit_trust
 
@@ -46,6 +49,7 @@ METHODS = {
     "official": dict(potential_type="max", lmbda=PAPER_STRENGTH),
     "steady": STEADY,
     "trust": STEADY,
+    "two_parents": STEADY,
     "trust_diverse": STEADY,
 }
 JUDGES = list(IMPORTANCE)
@@ -53,19 +57,19 @@ FIELDS = (
     ["run_id", "method", "face", "prompt_idx", "seed", "slot"]
     + [f"steer_{k}" for k in JUDGES + ["diversity"]]
     + [f"judge_{k}" for k in JUDGES + ["face_found", "similarity"]]
-    + ["resamples", "families", "wall_seconds", "check_seconds"]
+    + ["resamples", "families", "swaps", "wall_seconds", "check_seconds"]
 )
 
 
-class GpuWorld:
-    """Real portraits: SD1.5 + IP-Adapter-FaceID + the real judges."""
+class RealWorld:
+    """Real portraits: Stable Diffusion with FaceID and the real judges, on an NVIDIA GPU or a laptop."""
 
     toy = False
 
-    def __init__(self, faces_dir, prompts_path, max_faces, max_prompts, faceid, quality_judge):
+    def __init__(self, faces_dir, prompts_path, max_faces, max_prompts, faceid=True, quality_judge="ImageReward", laptop=False):
         from PIL import Image
 
-        from portrait_fk.vendor import load_pipeline
+        from portrait_fk.memo import UNetMemo
 
         files = sorted(f for f in os.listdir(faces_dir) if f.lower().endswith((".jpg", ".jpeg", ".png", ".webp")))
         self._images = {
@@ -75,13 +79,25 @@ class GpuWorld:
         need_two_faces(self.faces)
         with open(prompts_path) as f:
             self.prompts = json.load(f)[:max_prompts]
-        self.quality_judge = quality_judge
-        self.pipe = load_pipeline()
+        # A laptop has no room for PickScore, nor for the independent judges next to the image model: they mark
+        # everything afterwards, see eval/mark.py.
+        self.laptop, self.quality_judge = laptop, quality_judge
+        self.steering_quality = "Aesthetic" if laptop else "PickScore"
         self._embeds = {}
-        if faceid:
-            from portrait_fk.faceid import faceid_embeds, load_faceid_adapter
+        from portrait_fk.faceid import faceid_embeds, load_faceid_adapter
 
-            load_faceid_adapter(self.pipe)
+        if laptop:
+            from portrait_fk.laptop import load_laptop_pipeline
+
+            self.pipe = load_laptop_pipeline()  # has FaceID built in
+        else:
+            from portrait_fk.vendor import load_pipeline
+
+            self.pipe = load_pipeline()
+            if faceid:
+                load_faceid_adapter(self.pipe)
+        self.pipe.memo = UNetMemo(self.pipe.unet)
+        if faceid:
             self._embeds = {f: faceid_embeds(im, self.pipe) for f, im in self._images.items()}
         # Load every judge now: a missing package should stop us before the first image, not after it.
         self.reward(self.faces[0], 0, {k: 1.0 for k in JUDGES + ["diversity"]})
@@ -98,11 +114,13 @@ class GpuWorld:
         from portrait_fk.rewards.composite import build_portrait_reward
 
         return build_portrait_reward(
-            reference_face=self._images[face], light=self.prompts[p_idx]["light"],
+            reference_face=self._images[face], light=self.prompts[p_idx]["light"], quality=self.steering_quality,
             weights={k: weights.get(k, 0.0) for k in JUDGES + ["diversity"]},
         )
 
     def judges(self, face: str, p_idx: int):
+        if self.laptop:
+            return lambda images, prompt: {}
         from portrait_fk.eval.metrics import Judges
 
         return Judges(self._images[face], self.prompts[p_idx]["light"], quality=self.quality_judge)
@@ -113,57 +131,83 @@ def need_two_faces(faces) -> None:
         raise SystemExit(f"Need at least 2 faces, found {len(faces)}: trust for one face is fitted on the others.")
 
 
-def calibrate(plain: Dict[str, List[dict]]) -> Dict[str, tuple]:
-    """{face: (trust table, importance -> reward weights)}, each fitted without that face's own runs."""
+@dataclass
+class Calibration:
+    """What the plain runs of the other faces teach about the judges."""
+
+    others: List[dict]
+    trust: TrustTable  # when each judge can see
+
+    def weights(self, importance: Dict[str, float]) -> Dict[str, float]:
+        return balanced_weights(self.others, importance)
+
+    def parts(self, importance: Dict[str, float]) -> PartTable:  # where each judge looks
+        return best_cut(self.others, self.weights(importance))
+
+
+def calibrate(plain: Dict[str, List[dict]]) -> Dict[str, Calibration]:
+    """One calibration per face, fitted without that face's own runs."""
     need_two_faces(plain)
-    out = {}
-    for face in plain:
-        others = [t for f, traces in plain.items() if f != face for t in traces]
-        out[face] = (fit_trust(others), lambda importance, others=others: balanced_weights(others, importance))
-    return out
+    others = {face: [t for f, traces in plain.items() if f != face for t in traces] for face in plain}
+    return {face: Calibration(traces, fit_trust(traces)) for face, traces in others.items()}
+
+
+def watched(base: SteerConfig) -> SteerConfig:
+    """A plain run whose previews are scored from 10% to 90% of the way, to see the whole trust curve."""
+    tenth = max(1, round(0.1 * base.time_steps))
+    return replace(base, watch=True, resampling_t_start=tenth, resampling_t_end=base.time_steps - tenth, resample_frequency=tenth, swap_tests=CUTS)
+
+
+LAPTOP = dict(time_steps=30, seeds=1, pool=2)  # what a laptop can do in one night
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", required=True)
+    ap.add_argument("--laptop", action="store_true", help="a smaller Stable Diffusion on an Intel graphics chip, with fewer steps and runs")
     ap.add_argument("--toy", action="store_true", help="cartoon world with an exact denoiser; no GPU or downloads")
     ap.add_argument("--toy-caution", type=float, default=0.0, help="0: judges overrate blurry previews, 1: they don't")
+    ap.add_argument("--toy-leak", type=float, default=0.05, help="how much light and the rest blend into each other, so that they can't be swapped cleanly; 0: not at all")
     ap.add_argument("--faces", default="data/faces", help="folder of reference faces (you need consent or a licence)")
     ap.add_argument("--prompts", default="configs/prompts.json", help='JSON list of {"prompt": ..., "light": {...}}')
     ap.add_argument("--max-faces", type=int, default=6)
     ap.add_argument("--max-prompts", type=int, default=4)
-    ap.add_argument("--methods", nargs="+", default=["official", "steady", "trust"], choices=list(METHODS))
+    ap.add_argument("--methods", nargs="+", default=["official", "steady", "trust", "two_parents"], choices=list(METHODS))
     ap.add_argument("--particles", type=int, default=4, help="images per run")
     ap.add_argument("--seeds", type=int, default=4, help="steered runs per face, prompt and method")
     ap.add_argument("--pool", type=int, default=4, help="plain runs per face and prompt")
     ap.add_argument("--time-steps", type=int, default=50)
     ap.add_argument("--no-faceid", action="store_true", help="ablation: no identity conditioning")
     ap.add_argument("--quality-judge", default="ImageReward")
+    if ap.parse_args(argv).laptop:
+        ap.set_defaults(**LAPTOP)
     args = ap.parse_args(argv)
     if args.particles < 3:
         ap.error("--particles must be at least 3: with 2, the official rule (effective count below N/2 = 1) never resamples")
 
+    if args.laptop:
+        from portrait_fk.laptop import wait_for_mains
+
+        wait_for_mains()  # before 3 GB of memory are taken
     if args.toy:
         from portrait_fk.toy import ToyWorld
 
-        world = ToyWorld(args.max_faces, args.max_prompts, args.toy_caution)
+        world = ToyWorld(args.max_faces, args.max_prompts, args.toy_caution, args.toy_leak)
     else:
-        world = GpuWorld(args.faces, args.prompts, args.max_faces, args.max_prompts, not args.no_faceid, args.quality_judge)
+        world = RealWorld(args.faces, args.prompts, args.max_faces, args.max_prompts, not args.no_faceid, args.quality_judge, args.laptop)
 
     pairs = [(f, p) for f in world.faces for p in range(len(world.prompts))]
-    base = SteerConfig.for_steps(args.time_steps, num_particles=args.particles)
-    # The plain runs are watched from 10% to 90% of the way, to see the whole trust curve.
-    tenth = max(1, round(0.1 * args.time_steps))
-    watch = replace(base, watch=True, resampling_t_start=tenth, resampling_t_end=args.time_steps - tenth, resample_frequency=tenth)
+    base = SteerConfig.for_steps(args.time_steps, num_particles=args.particles, **getattr(world.pipe, "size", {}))
     todo = [("plain", f, p, 1000 + s) for s in range(args.pool) for f, p in pairs]
     todo += [(m, f, p, s) for s in range(args.seeds) for f, p in pairs for m in args.methods]
 
     os.makedirs(args.out, exist_ok=True)
     with open(os.path.join(args.out, "plan.json"), "w") as f:
-        json.dump({**vars(args), "faces": world.faces, "prompts": world.prompts, "runs": len(todo)}, f, indent=2)
+        json.dump({**vars(args), "faces_dir": args.faces, "faces": world.faces, "prompts": world.prompts, "runs": len(todo)}, f, indent=2)
     os.makedirs(os.path.join(args.out, "targets"), exist_ok=True)
     for face, p_idx in example_pairs(world.faces, world.prompts):
-        world.target_picture(face, p_idx).resize((256, 256)).save(os.path.join(args.out, "targets", f"{face}.png"))
+        picture = world.target_picture(face, p_idx)
+        picture.resize((256, round(256 * picture.height / picture.width))).save(os.path.join(args.out, "targets", f"{face}.png"))
     csv_path = os.path.join(args.out, "images.csv")
     trace_path = lambda *run: os.path.join(args.out, "runs", run_id(*run), "trace.json")
     done = keep_finished_runs(csv_path, args.out, args.particles)
@@ -177,28 +221,34 @@ def main(argv=None):
             method, face, p_idx, seed = run
             if run_id(*run) in done:
                 continue
-            trust: TrustTable = None
+            trust = parts = None
             if method == "plain":
-                cfg, reward = watch, world.reward(face, p_idx, {k: 1.0 for k in JUDGES + ["diversity"]})
+                cfg, reward = watched(base), world.reward(face, p_idx, {k: 1.0 for k in JUDGES + ["diversity"]})
             else:
                 if calibration is None:  # all plain runs come first, so they are complete here
                     plain = {f: [load_trace(trace_path(*r)) for r in todo if r[0] == "plain" and r[1] == f] for f in world.faces}
                     calibration = calibrate(plain)
-                table, weigh = calibration[face]
-                trust = table if method.startswith("trust") else None
+                known = calibration[face]
+                trust = known.trust if method in ("trust", "two_parents", "trust_diverse") else None
+                parts = known.parts(IMPORTANCE) if method == "two_parents" else None
                 cfg = replace(base, **METHODS[method])
                 extra = {"diversity": DIVERSITY} if method == "trust_diverse" else {}
-                reward = world.reward(face, p_idx, weigh({**IMPORTANCE, **extra}))
+                reward = world.reward(face, p_idx, known.weights({**IMPORTANCE, **extra}))
             # The toy world makes hundreds of runs in a minute, so it keeps only the pictures the report shows.
             keep_images = not world.toy or (seed % 1000 == 0 and (face, p_idx) in example_pairs(world.faces, world.prompts))
             prompt = world.prompts[p_idx]["prompt"]
-            images, tracer = steer(world.pipe, prompt, reward, cfg, seed=noise_seed(face, p_idx, seed), trust=trust,
+            if args.laptop:
+                wait_for_mains()
+            if not world.toy:
+                world.pipe.memo.start((face, p_idx, seed))
+            images, tracer = steer(world.pipe, prompt, reward, cfg, seed=noise_seed(face, p_idx, seed), trust=trust, parts=parts,
                                    save_images=keep_images, ip_adapter_image_embeds=world.embeds(face),
                                    out_dir=os.path.dirname(trace_path(*run)))
             trace = tracer.to_dict()
             steering, marks = final_components(trace), world.judges(face, p_idx)(images, prompt)
             common = dict(run_id=run_id(*run), method=method, face=face, prompt_idx=p_idx, seed=seed,
                           resamples=sum(s["resampled"] for s in trace["steps"]), families=len(set(lineage_roots(trace))),
+                          swaps=sum(second is not None for s in trace["steps"] for second in s.get("light_from", [])),
                           wall_seconds=round(trace["meta"]["wall_seconds"], 2), check_seconds=round(trace["meta"]["check_seconds"], 2))
             writer.writerows(
                 {**common, "slot": i, **{f"steer_{k}": v[i] for k, v in steering.items()}, **{f"judge_{k}": v[i] for k, v in marks.items()}}
@@ -210,9 +260,11 @@ def main(argv=None):
                 per_image = (time.time() - started) / made
                 print(f"{run_id(*run)}  done; {images_left} images left, about {images_left * per_image / 3600:.1f} h", flush=True)
     print("wrote", csv_path)
-    if made and not world.toy:
+    if args.laptop:
+        print(f"Next, the independent judges: python -m portrait_fk.eval.mark {args.out}")
+    elif made and not world.toy:
         per_image = (time.time() - started) / made
-        print(f"{per_image:.1f} s per image here. The default experiment has 1,536 images: about {1536 * per_image / 3600:.1f} h.")
+        print(f"{per_image:.1f} s per image here. The default experiment has 1,920 images: about {1920 * per_image / 3600:.1f} h.")
 
 
 def keep_finished_runs(csv_path: str, out: str, particles: int) -> set:
