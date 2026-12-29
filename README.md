@@ -51,7 +51,7 @@ No training is needed. What is learned for one person is always measured on the 
 | Question | Answer so far |
 |---|---|
 | Can a portrait have two parents? | **Yes**, tested on real portraits: the light arrives and the face stays |
-| When and where can each judge see? | **Very differently**, measured on real portraits: the light can be judged at 10% of the way, likeness at 30%, quality at 60%, and only the lighting judge looks at the light |
+| When and where can each judge see? | **Very differently**, measured on 384 real portraits: the light can be judged at 10% of the way, quality from 70% and likeness from 80%, and only the lighting judge looks at the light |
 | Does steering this way work better? | **in the toy world, yes; on real portraits not known yet.** That experiment has 1,920 portraits and one main comparison, fixed in advance. It is ready to run on Colab, and its numbers will go here, whatever they show |
 
 ### Can a portrait have two parents?
@@ -70,13 +70,15 @@ Same face is FaceNet's similarity to the portrait without the swap: 1 is identic
 
 ### When and where can each judge see?
 
-Measured on 24 plain runs of 4 portraits on a laptop: 6 invented people, each in 4 looks. The first four columns say how well a judge's score at that moment already predicts its final score, among the portraits of one run (correlation: 1 = perfectly, 0 = it is guessing). The last one says how much of the score moves along when the light of two finished portraits is swapped.
+Measured on 96 plain runs of 4 portraits with the full model: 6 invented people, each in 4 looks. The first four columns say how well a judge's score at that moment already predicts its final score, among the portraits of one run (correlation: 1 = perfectly, 0 = it is guessing). The last one says how much of the score moves along when the light of two finished portraits is swapped.
 
 | Judge | 10% finished | 30% | 60% | 90% | Follows the light |
 |---|---|---|---|---|---|
-| Lighting | **0.74** | **0.95** | 0.97 | 0.97 | **66%** |
-| Likeness | 0.21 | 0.55 | 0.81 | 0.97 | 0% |
-| Quality | -0.16 | 0.39 | 0.67 | 0.93 | 3% |
+| Lighting | **0.74** | **0.94** | 0.99 | 1.00 | **69%** |
+| Likeness | -0.08 | 0.34 | 0.41 | 0.86 | 1% |
+| Quality | 0.06 | 0.22 | 0.35 | 0.95 | 2% |
+
+Most of the light is in the average colour: 4 of the 16,384 numbers of an unfinished picture carry 69% of what the lighting judge sees in it. The smaller laptop model showed the same order in 24 runs, but there likeness and quality could be seen earlier (0.81 and 0.67 at 60%).
 
 ### Toy world
 
@@ -168,7 +170,13 @@ python -m http.server              # then open http://localhost:8000/viewer/?run
 
 ## The experiment
 
-6 synthetic faces x 4 looks (golden hour, neon night, dark studio, sunlit cafe), 4 images per run. The prompt says in a few words who it is ("a middle-aged white woman with short grey hair"). Each method adds one thing to the one before:
+6 synthetic faces x 4 looks (golden hour, neon night, dark studio, sunlit cafe), 4 images per run. The prompt says in a few words who it is ("a middle-aged white woman with short grey hair"), because FaceID alone passes on little more than the face:
+
+![Portraits from the face alone, and from the face and a few words](docs/words.jpg)
+
+*The first portrait of each person, not hand-picked. Both rows have the same noise and the same reference photo; only the words "a person" were replaced by a description.*
+
+Each method adds one thing to the one before:
 
 | Method | What it is |
 |---|---|
@@ -224,7 +232,7 @@ scripts/               setup and run scripts for a GPU and for a laptop, two_par
 | Images without a detectable face were left out of the averages | they count as zero likeness, and their share is reported |
 | The same seed for every face and prompt makes "independent" comparisons share their luck | noise differs per face and prompt, and is identical between methods |
 | FaceID's LoRA weights are silently skipped without `peft` | loading stops with an error |
-| FaceID passes on a face, but hardly the hair, the age, or whether it is a man or a woman. The portraits of a grey-haired woman showed a young man, and steering can only choose among what is there | the prompt says who it is (`people.json` next to the photos), and FaceID works at full strength. FaceNet's likeness in 8 runs with the same noise: 0.47 before, 0.78 after |
+| FaceID passes on a face, but hardly the hair, the age, or whether it is a man or a woman. The portraits of a grey-haired woman showed a young man, and steering can only choose among what is there | the prompt says who it is (`people.json` next to the photos), and FaceID works at full strength. The words alone raised FaceNet's likeness from 0.47 to 0.78 in 8 runs with the same noise |
 | Copies of one image never separate when sampling is deterministic | DDIM with `eta=1`, as in the paper |
 | Prompts that begin with the light ("neon portrait") often gave no person at all in the small model | prompts name the person first, then the light |
 | Light handed over at 30% of the way also changed hair, clothes and face | it is remembered from the first check on and handed over at 60% |

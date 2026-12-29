@@ -4,6 +4,7 @@ import csv
 import itertools
 import json
 import os
+import shutil
 
 import numpy as np
 import pytest
@@ -62,6 +63,18 @@ def read(out):
         return list(csv.DictReader(f))
 
 
+def write(out, rows):
+    with open(os.path.join(out, "images.csv"), "w", newline="") as f:
+        writer = csv.DictWriter(f, fieldnames=list(rows[0]))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def content(rows):
+    """Everything but the times."""
+    return sorted(tuple(v for k, v in r.items() if "seconds" not in k) for r in rows)
+
+
 def test_experiment_makes_every_planned_image(toy):
     out, _ = toy
     rows = read(out)
@@ -80,19 +93,27 @@ def test_restart_redoes_only_what_is_missing(toy):
     out, args = toy
     before = read(out)
     half, lost = "trust/person0/p0/s0", "steady/person1/p1/s1"
-    torn = [r for r in before if not (r["run_id"] == half and int(r["slot"]) > 1)]
-    with open(os.path.join(out, "images.csv"), "w", newline="") as f:
-        writer = csv.DictWriter(f, fieldnames=experiment.FIELDS)
-        writer.writeheader()
-        writer.writerows(torn)
+    write(out, [r for r in before if not (r["run_id"] == half and int(r["slot"]) > 1)])
     os.remove(os.path.join(out, "runs", lost, "trace.json"))
     untouched = os.path.join(out, "runs", "trust", "person2", "p1", "s1", "trace.json")
     stamp = os.stat(untouched).st_mtime_ns
 
     experiment.main(args)
-    strip = lambda rows: sorted(tuple(r[k] for k in experiment.FIELDS if "seconds" not in k) for r in rows)
-    assert strip(read(out)) == strip(before)  # same images as if nothing had happened
+    assert content(read(out)) == content(before)  # same images as if nothing had happened
     assert os.stat(untouched).st_mtime_ns == stamp
+
+
+def test_two_cards_share_the_work(toy, tmp_path):
+    """With a copy of the plain runs, a second graphics card makes exactly the images that the first one would have made."""
+    from portrait_fk.eval import experiment
+
+    out, args = toy
+    rows = read(out)
+    shutil.copytree(os.path.join(out, "runs", "plain"), tmp_path / "runs" / "plain")
+    write(tmp_path, [r for r in rows if r["method"] == "plain"])
+    experiment.main(["--out", str(tmp_path)] + args[2: args.index("--methods")] + ["--methods", "official", "two_parents", "--first-seed", "1"])
+    share = [r for r in rows if r["method"] == "plain" or r["method"] in ("official", "two_parents") and r["seed"] == "1"]
+    assert content(read(tmp_path)) == content(share)
 
 
 def test_report_ends_in_numbers(toy):
@@ -121,8 +142,6 @@ def test_report_ends_in_numbers(toy):
 
 
 def test_report_marks_unfinished_results(toy, tmp_path):
-    import shutil
-
     from portrait_fk.eval import report
 
     out = str(tmp_path / "interim")

@@ -177,6 +177,7 @@ def main(argv=None):
     ap.add_argument("--methods", nargs="+", default=["official", "steady", "trust", "two_parents"], choices=list(METHODS))
     ap.add_argument("--particles", type=int, default=4, help="images per run")
     ap.add_argument("--seeds", type=int, default=4, help="steered runs per face, prompt and method")
+    ap.add_argument("--first-seed", type=int, default=0, help="leave out the steered runs before this seed, to share the work between computers")
     ap.add_argument("--pool", type=int, default=4, help="plain runs per face and prompt")
     ap.add_argument("--time-steps", type=int, default=50)
     ap.add_argument("--no-faceid", action="store_true", help="ablation: no identity conditioning")
@@ -201,7 +202,7 @@ def main(argv=None):
     pairs = [(f, p) for f in world.faces for p in range(len(world.prompts))]
     base = SteerConfig.for_steps(args.time_steps, num_particles=args.particles, **getattr(world.pipe, "size", {}))
     todo = [("plain", f, p, 1000 + s) for s in range(args.pool) for f, p in pairs]
-    todo += [(m, f, p, s) for s in range(args.seeds) for f, p in pairs for m in args.methods]
+    todo += [(m, f, p, s) for s in range(args.first_seed, args.seeds) for f, p in pairs for m in args.methods]
 
     os.makedirs(args.out, exist_ok=True)
     with open(os.path.join(args.out, "plan.json"), "w") as f:
