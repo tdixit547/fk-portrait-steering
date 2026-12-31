@@ -54,7 +54,7 @@ light() {
 
   try taste people --judge small clip average $PEOPLE
   taste portraits "$OUT/four_faces" --judge small clip laptop
-  taste steer "$OUT/four_faces" --after "$MAIN" --faces "$MAIN/faces" $FEW
+  try taste steer "$OUT/four_faces" --after "$MAIN" --faces "$MAIN/faces" $FEW
   try wait $LARGE
   taste score "$OUT/four_faces" --after "$MAIN"
   try studio taste --likes "$OUT/taste/liked" --dislikes "$OUT/taste/disliked" --calibration "$OUT/taste/judge_small.json"
