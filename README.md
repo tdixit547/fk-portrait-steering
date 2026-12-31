@@ -162,7 +162,7 @@ Repeat the judge checks with `python scripts/check_judges.py lighting` (or `like
 
 ## How new is it?
 
-A literature search in December 2026 found no paper that measures when and where each judge can see, or that builds one picture from the parts different judges liked in different pictures. The closest work:
+Literature searches in December 2026 and on 1 January 2027 found no paper that measures when and where each judge can see, or that builds one picture from the parts different judges liked in different pictures. The closest work:
 
 | Work | What it does | What is different here |
 |---|---|---|
@@ -171,6 +171,7 @@ A literature search in December 2026 found no paper that measures when and where
 | [Jajal et al.](https://arxiv.org/abs/2506.00299) | evolutionary search that randomly crosses the starting noise of two images | parents are combined halfway, part by part, and on purpose |
 | [Optimal mixing](https://arxiv.org/abs/2109.05259) (evolutionary computing) | tries out groups of values from one solution in another, and keeps them if the result isn't worse | which swap pays is predicted from measured shares instead of tried out, while the picture is still forming |
 | [Local particle filters](https://arxiv.org/abs/1301.6585) | large tracking problems: every region is selected on its own | the same principle for pictures: coarse and fine instead of regions, judges instead of sensors |
+| [OT-Steering](https://arxiv.org/abs/2612.16641) | moves whole unfinished pictures towards better ones that are close to them (optimal transport), for one reward | only a part changes hands, and each judge decides about the part it looks at |
 | [ReCAST](https://arxiv.org/abs/2609.13425) | weights per reward and per step, for *training* a model | nothing is trained; the weights act while the image is being made |
 | [TTSnap](https://arxiv.org/abs/2511.22242v1) (renamed in later versions) | trains reward models to read noisy previews, and sums their ranks equally | existing judges as they are, each with its own measured trust |
 | [Su et al.](https://arxiv.org/abs/2508.12361) | one steering-strength ramp over time, for one reward | a ramp turns all judges down together; trust changes *which* image wins |
@@ -182,7 +183,7 @@ Three parts are borrowed. Mixing the coarse part of one image with the fine part
 
 **On Colab, for free:** [open the notebook](https://colab.research.google.com/github/tdixit547/fk-portrait-steering/blob/two-parents/notebooks/colab_quickstart.ipynb) and choose **Runtime > Run all**. It saves everything on your Google Drive, and continues where it stopped if you run it again.
 
-**On Kaggle, for free, on two graphics cards:** make a new notebook there, paste [kaggle_run.py](notebooks/kaggle_run.py) into its first cell, choose **GPU T4 x2** and **Internet on** in its settings, then **Save & Run All**. This is how the results above were made. The waiting line for the cards can be long (up to one and a half hours for us). The run then takes 5 hours, and your computer can be off.
+**On Kaggle, for free, on two graphics cards:** make a new notebook there, paste [kaggle_run.py](notebooks/kaggle_run.py) into its first cell, choose **GPU T4 x2** and **Internet on** in its settings, then **Save & Run All**. This is how the results above were made. The waiting line for the cards can be long (up to one and a half hours for us). The run then takes 5 hours, and your computer can be off. The tests that came afterwards are two more parts of the same file: change `PART` in its first lines.
 
 **On your own NVIDIA graphics card**, with PyTorch installed:
 
@@ -191,6 +192,8 @@ bash scripts/setup_gpu.sh                          # once
 QUICK=1 bash scripts/run_experiment.sh runs/main   # 40 images: tries every part and estimates the full run's time
 bash scripts/run_experiment.sh runs/main           # 1,920 images; run it again after an interruption, it continues
 bash scripts/run_two_gpus.sh runs/main             # the same and the two extra tests, on two cards
+bash scripts/run_follow_up.sh light runs/main runs/light      # afterwards, on two cards: four faces in one light, and somebody's taste
+bash scripts/run_follow_up.sh extras runs/main runs/extras    # the diversity penalty, and steering without FaceID
 ```
 
 **On a laptop with an Intel graphics chip**, no NVIDIA GPU needed:
@@ -211,9 +214,10 @@ If no faces are given, synthetic ones are generated, so no real person's photo i
 ```bash
 python -m portrait_fk.studio me.jpg --person "a man with a beard" --look "golden hour" --laptop       # about 3 minutes
 python -m portrait_fk.studio me.jpg --person "a man with a beard" --light-from sunset.jpg --laptop
+python -m portrait_fk.studio me.jpg --person "a man with a beard" --likes yes/ --dislikes no/ --laptop
 ```
 
-Without `--laptop` it uses the full model on an NVIDIA card. That way has only been tested with a small stand-in model so far.
+Without `--laptop` it uses the full model on an NVIDIA card. `--likes` and `--dislikes` are two folders with about 8 pictures each, best in pairs with the same names: of these two, I like this one more. Then your own taste gets a vote that counts as much as likeness.
 
 **Without downloading any models** (after one of the setups above): the tests, the toy world (two minutes) and the viewer.
 
@@ -273,7 +277,7 @@ portrait_fk/
   toy.py               the cartoon world
   faceid.py vendor.py  IP-Adapter-FaceID and the official FK steering code (not modified)
 viewer/                index.html, the family tree of a run (?run=...), and mix.html, every face in every light
-scripts/               setup and run scripts for one or two GPUs and for a laptop, two_parent_test.py, check_judges.py, next_idea.py and helpers
+scripts/               setup and run scripts for one or two GPUs and for a laptop, the tests of single ideas (two_parent_test.py, four_faces.py, taste_test.py, check_judges.py, next_idea.py), and helpers
 notebooks/             the whole experiment on Colab and on Kaggle
 configs/               the four looks, and what the experiment measured about the judges of both models
 docs/                  all results: numbers, pictures and every portrait's marks
@@ -298,6 +302,9 @@ docs/                  all results: numbers, pictures and every portrait's marks
 | The judges of the toy world saw earlier than real ones, so its gains looked too good | the toy world is sized so that its judges see when the real ones did. It was still too kind: its copies change more and its judges agree better, so it promised +0.52 where real portraits gave +0.15 |
 | Steering drops faces before anyone can recognise them. At the end, all four portraits are one face | the report counts how many faces are left after every check, and always compares with the best of the same number of plain portraits |
 | ONNX Runtime can't run one of the face models on a T4 card with CUDA 13 | it moves that model to the processor by itself; the marks were checked again on another computer and agree within 0.001 |
+| CLIP, the usual pair of eyes for judging pictures, hardly sees light. A judge of taste that only had CLIP was guessing whether somebody likes warm or cold light | it also gets the readings of the light meter |
+| In the test set for judges of taste, one question in seven contains a picture that was already among the examples | only questions with two new pictures are asked, spread evenly over the people |
+| Two programs that start together both download the face models, and one of them reads a half-finished file | they are downloaded once before anything starts |
 | A prompt given as text where a list was expected was split into single letters. No error, but the invented faces had nothing to do with their descriptions | both work now, and a number of texts that doesn't fit stops the run |
 
 ## Limits
