@@ -45,7 +45,8 @@ light() {
 
   # The portrait tool: with a look in words, with the light of any picture, and further down with somebody's taste.
   FACE="$(ls "$MAIN"/faces/*.png | head -n 1)"
-  studio() { python -m portrait_fk.studio "$FACE" --out "$OUT/studio/$1" "${@:2}"; }
+  WHO="$(python -c "import sys; from portrait_fk.faceid import who_is_who; print(who_is_who(sys.argv[1]).get(sys.argv[2], ''))" "$MAIN/faces" "$(basename "$FACE" .png)")"
+  studio() { python -m portrait_fk.studio "$FACE" --person "$WHO" --out "$OUT/studio/$1" "${@:2}"; }
   mkdir -p "$OUT/studio"
   python -c "import sys, skimage; from PIL import Image; Image.fromarray(skimage.data.rocket()).save(sys.argv[1])" "$OUT/studio/rocket.jpg"
   try studio look --look "neon night"
