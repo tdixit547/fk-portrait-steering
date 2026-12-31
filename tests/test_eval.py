@@ -207,6 +207,17 @@ def test_four_faces_share_one_light(toy, tmp_path):
     assert os.path.getsize(tmp_path / "four_faces.jpg") > 10_000
 
 
+def test_a_very_fast_computer_is_no_problem(toy, tmp_path):
+    """Toy runs can be so quick that their time is rounded to 0.00 seconds."""
+    from portrait_fk.eval import report
+
+    shutil.copytree(toy[0], tmp_path / "fast")
+    rows = read(tmp_path / "fast")
+    write(tmp_path / "fast", [{**r, "wall_seconds": 0.0, "check_seconds": 0.0} for r in rows])
+    num = report.main(str(tmp_path / "fast"))
+    assert all(num["delivered"][m]["extra_time"] == 0 for m in ("official", "two_parents"))
+
+
 def test_the_next_idea_is_calculated_from_the_published_marks():
     import subprocess
     import sys

@@ -104,7 +104,7 @@ def score(args):
     images = main.rated(images[both].reset_index(drop=True))
     best, columns = delivered(images), main.marks + ["overall"]
     mean = lambda method, column: best[best["method"] == method].groupby(PAIR)[column].mean()
-    checks = images[images["method"] == "one_light"].drop_duplicates("run_id")
+    seconds = images.drop_duplicates("run_id").groupby("method")[["wall_seconds", "check_seconds"]].mean()
     n = main.plan["particles"]
     slots = best.pivot(index=[*PAIR, "seed"], columns="method", values="slot")
     num = {
@@ -113,7 +113,8 @@ def score(args):
         "against": {m: {c: interval((mean("one_light", c) - main.of(m, c)).dropna()) for c in columns} for m in main.methods},
         "plain_then_and_now": interval((mean("plain", "overall") - main.plain_best_of(n, "overall")).dropna()),
         "other_portrait_delivered": float((slots["plain"] != slots["one_light"]).mean()),
-        "extra_time": float((checks["check_seconds"] / (checks["wall_seconds"] - checks["check_seconds"])).mean()),
+        # compared with a whole plain run: the other one gets its first 60% from memory; 0.00 seconds are possible in the toy world
+        "extra_time": float(seconds.loc["one_light", "check_seconds"] / (seconds.loc["plain", "wall_seconds"] or float("inf"))),
         "light": what_the_light_did(images, main.marks, args.out),
     }
     with open(os.path.join(args.out, "numbers.json"), "w") as f:

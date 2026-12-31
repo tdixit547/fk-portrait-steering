@@ -180,8 +180,9 @@ class Results:
 
     def cost(self, method: str) -> dict:
         runs = self.steered[self.steered["method"] == method].drop_duplicates("run_id")
-        denoise = (runs["wall_seconds"] - runs["check_seconds"]).mean()
-        return {"seconds_per_portrait": float(runs["wall_seconds"].mean()), "extra_time": float(runs["check_seconds"].mean() / denoise)}
+        checking, total = runs["check_seconds"].mean(), runs["wall_seconds"].mean()
+        # a toy run can be so quick that both are 0.00 seconds
+        return {"seconds_per_portrait": float(total), "extra_time": float(checking / (total - checking)) if total > checking else 0.0}
 
 
 def delivered(images: pd.DataFrame) -> pd.DataFrame:
