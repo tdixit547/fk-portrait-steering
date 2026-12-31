@@ -1,24 +1,23 @@
 """
-Personalised preference reward.
+Judges of one person's taste, told by a few pairs of pictures: this one I like, this one I don't.
 
-Primary: "Learning User Preferences for Image Generation Model" (Mo et al.,
-arXiv:2508.08220; github.com/Mowenyii/learn-user-pref, MIT licence). The scorer is
-Idefics2-8B plus their LoRA and 10 learned "preference tokens". It sees a
-user's history as 8 (disliked, liked) image pairs in context, then reads off
-P("+") vs P("-") for a query image.
+Small: `TasteDirection`. In which direction do the liked pictures differ from the disliked ones, and how far
+does a new picture lie in it? Nothing is trained. It works with what is loaded anyway, even on a laptop.
 
-This is a re-implementation of their eval.py scoring path that avoids importing
-their train2.py (which needs deepspeed). The only architectural change in their
-model class is that it prepends the preference tokens to the LM input
-embeddings, which we do directly on the stock HF Idefics2 modules.
+Large: `LearnUserPrefScorer`, from "Learning User Preferences for Image Generation Model" (Mo et al.,
+arXiv:2508.08220; github.com/Mowenyii/learn-user-pref, MIT licence). It is Idefics2-8B plus their LoRA and
+10 learned "preference tokens". It sees a user's history as 8 (disliked, liked) image pairs in context, then
+reads off P("+") vs P("-") for a query image.
 
-Speed-up for FK: the 16-image user context is identical for every particle and
-every resampling step, so its KV cache is computed once per user. Each particle
-then only runs the query-image suffix (~100 tokens instead of ~1.3k).
+This is a re-implementation of their eval.py scoring path that avoids importing their train2.py (which needs
+deepspeed). The only architectural change in their model class is that it prepends the preference tokens to
+the LM input embeddings, which we do directly on the stock HF Idefics2 modules.
+
+Speed-up for steering: the 16 pictures of a user are the same for every particle and every check, so their
+KV cache is computed once per user. Each picture then only runs its own ~100 tokens instead of ~1.3k.
 tests/test_personal.py checks that cached and uncached scores are equal.
 
-Fallback: `PickScoreUserProxy`, a cheap direction in PickScore space from liked
-minus disliked images.
+scripts/taste_test.py measures how often each of them is right about somebody's taste.
 """
 
 from __future__ import annotations
@@ -26,13 +25,16 @@ from __future__ import annotations
 import copy
 import io
 import os
-import sys
-import types
 from dataclasses import dataclass, field
 from typing import List, Optional, Sequence
 
 import torch
 
+from .lighting import UNITS, read_light
+
+WORDS = {"brightness": ("bright", "dark"), "contrast": ("strong contrast", "soft contrast"), "warmth": ("warm", "cold"),
+         "tint": ("pinkish", "greenish"), "colour": ("colourful", "pale")}
+TASTE = 1.0  # a personal taste counts as much as likeness, see IMPORTANCE in eval/experiment.py
 CONTEXT_SIZE = 512  # eval.py resizes every image to 512x512 before processing
 PLUS_ID, MINUS_ID = 648, 387  # "+" / "-" token ids hard-coded in eval.py
 
@@ -54,41 +56,84 @@ class UserHistory:
             raise ValueError("need the same number of liked and disliked images")
 
     @classmethod
-    def from_benchmark(cls, row: int = 0, split: str = "test", num_pairs: int = 8, df=None) -> "UserHistory":
-        """A user from the paper's processed Pick-a-Pic v2 benchmark (HF dataset wenyii/learn-user-pref)."""
-        from PIL import Image
-
-        if df is None:
-            df = load_benchmark(split)
-        r = df.iloc[row]
-        opener = lambda b: Image.open(io.BytesIO(b)).convert("RGB")
+    def from_benchmark(cls, row, num_pairs: int = 8) -> "UserHistory":
+        """What one person chose before: a row of `load_benchmark`."""
         return cls(
-            liked=[opener(r["reference_list"][i]) for i in range(num_pairs)],
-            disliked=[opener(r["reference_list_bad"][i]) for i in range(num_pairs)],
-            prompts=[str(r["reference_prompt_list"][i]) for i in range(num_pairs)],
-            user_id=str(r["user_id"]) if "user_id" in r else f"{split}:{row}",
+            liked=[open_picture(b) for b in row["reference_list"][:num_pairs]],
+            disliked=[open_picture(b) for b in row["reference_list_bad"][:num_pairs]],
+            prompts=[str(p) for p in row["reference_prompt_list"][:num_pairs]],
         )
 
     @classmethod
     def from_folders(cls, liked_dir: str, disliked_dir: str, num_pairs: int = 8) -> "UserHistory":
-        from PIL import Image
+        """The first pictures of both folders, in the order of their names."""
+        from PIL import Image, ImageOps
 
         def load(d):
             fs = sorted(f for f in os.listdir(d) if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp")))
-            return [Image.open(os.path.join(d, f)).convert("RGB") for f in fs[:num_pairs]]
+            if not fs:
+                raise ValueError(f"no pictures in {d}")
+            return [ImageOps.exif_transpose(Image.open(os.path.join(d, f))).convert("RGB") for f in fs[:num_pairs]]
 
         liked, disliked = load(liked_dir), load(disliked_dir)
         n = min(len(liked), len(disliked))
-        return cls(liked=liked[:n], disliked=disliked[:n], user_id=os.path.basename(liked_dir.rstrip("/\\")))
+        return cls(liked=liked[:n], disliked=disliked[:n])
 
 
-def load_benchmark(split: str = "test"):
-    """Download (once) and unpickle a benchmark split: test ~550 MB, val ~440 MB."""
-    import pandas as pd
+def open_picture(content: bytes):
+    from PIL import Image
+
+    return Image.open(io.BytesIO(content)).convert("RGB")
+
+
+def load_benchmark():
+    """
+    Choices of real people, collected by Pick-a-Pic v2 and put together by the authors of the large judge (550 MB, downloaded
+    once). One row per person: 8 pairs of pictures (reference_list: what they chose, reference_list_bad: what they didn't),
+    and a ninth pair (image0, image1) with their answer (label0 = 1: they chose image0).
+    """
     from huggingface_hub import hf_hub_download
 
-    path = hf_hub_download("wenyii/learn-user-pref", f"bench_{split}_w_bad.pkl", repo_type="dataset")
-    return pd.read_pickle(path)
+    return read_table(hf_hub_download("wenyii/learn-user-pref", "bench_test_w_bad.pkl", repo_type="dataset"))
+
+
+# What a saved table consists of, under its names in the various versions of pandas and numpy.
+TABLE_PARTS = {
+    "builtins": ("slice", "bytearray"),
+    "__builtin__": ("slice", "bytearray"),
+    "_codecs": ("encode",),
+    "numpy": ("ndarray", "dtype"),
+    "numpy.core.multiarray": ("_reconstruct", "scalar"),
+    "numpy._core.multiarray": ("_reconstruct", "scalar"),
+    "numpy.core.numeric": ("_frombuffer",),
+    "numpy._core.numeric": ("_frombuffer",),
+    "pandas": ("DataFrame", "Index", "RangeIndex", "StringDtype"),
+    "pandas.arrays": ("StringArray",),
+    "pandas._libs.arrays": ("__pyx_unpickle_NDArrayBacked",),
+    "pandas._libs.internals": ("_unpickle_block",),
+    "pandas.core.frame": ("DataFrame",),
+    "pandas.core.internals.blocks": ("new_block",),
+    "pandas.core.internals.managers": ("BlockManager",),
+    "pandas.core.indexes.base": ("Index", "_new_Index"),
+    "pandas.core.indexes.numeric": ("Int64Index",),
+    "pandas.core.indexes.range": ("RangeIndex",),
+}
+
+
+def read_table(path: str):
+    """A table that was saved as a pickle. Only the parts of a table are let in, because a pickle could run any code."""
+    import pickle
+
+    from pandas.compat import pickle_compat
+
+    class TablesOnly(pickle_compat.Unpickler):
+        def find_class(self, module, name):
+            if name not in TABLE_PARTS.get(module, ()):
+                raise pickle.UnpicklingError(f"{module}.{name} is not part of a table")
+            return super().find_class(module, name)
+
+    with open(path, "rb") as f:
+        return TablesOnly(f).load()
 
 
 def build_prompt(num_pairs: int, ref_prompts: Optional[Sequence[str]], tgt_prompt: str) -> str:
@@ -110,24 +155,12 @@ def build_prompt(num_pairs: int, ref_prompts: Optional[Sequence[str]], tgt_promp
 
 def load_preference_tokens(path: str) -> torch.Tensor:
     """
-    prompt_pool.pt is a pickled `prompt_pool.PromptPool` nn.Module. Unpickle it
-    against a stand-in class (no need for their repo) and return its (length, 4096) prompt.
+    prompt_pool.pt is a pickled `prompt_pool.PromptPool` nn.Module. Unpickle it against a stand-in class (no need for
+    their repo) and return its (length, 4096) prompt. Only tensors and that class are let in: a pickle could run any code.
     """
-
-    class PromptPool(torch.nn.Module):
-        pass
-
-    shim = types.ModuleType("prompt_pool")
-    shim.PromptPool = PromptPool
-    prev = sys.modules.get("prompt_pool")
-    sys.modules["prompt_pool"] = shim
-    try:
-        obj = torch.load(path, map_location="cpu", weights_only=False)
-    finally:
-        if prev is None:
-            sys.modules.pop("prompt_pool", None)
-        else:
-            sys.modules["prompt_pool"] = prev
+    stand_in = type("PromptPool", (torch.nn.Module,), {"__module__": "prompt_pool"})
+    with torch.serialization.safe_globals([stand_in]):
+        obj = torch.load(path, map_location="cpu", weights_only=True)
     prompt = obj.prompt if hasattr(obj, "prompt") else obj["prompt"]
     return prompt.detach().float()
 
@@ -148,7 +181,7 @@ class LearnUserPrefScorer:
         )
         self.image_token_id = self.core.config.image_token_id
         self.image_seq_len = self.core.config.perceiver_config.resampler_n_latents
-        self._prefix = None  # (user key, input_ids template, split, kv cache, prefix length)
+        self._prefix = None  # what was computed once for the current user: (history, its token ids, kv cache, length)
 
     @classmethod
     def from_pretrained(
@@ -179,7 +212,7 @@ class LearnUserPrefScorer:
             kw["quantization_config"] = BitsAndBytesConfig(
                 load_in_4bit=True, bnb_4bit_quant_type="nf4", bnb_4bit_compute_dtype=torch.float16
             )
-            kw["device_map"] = {"": 0}
+            kw["device_map"] = {"": torch.device(device).index or 0}
         processor = AutoProcessor.from_pretrained(
             base, size={"longest_edge": 448, "shortest_edge": 378}, do_image_splitting=False
         )
@@ -256,25 +289,24 @@ class LearnUserPrefScorer:
         return out
 
     @torch.no_grad()
-    def _build_prefix(self, history: UserHistory, tgt_prompt: str):
+    def _once_per_user(self, history: UserHistory, ids: torch.Tensor):
+        """The kv cache of everything before the query image. It is the same for every picture and every prompt."""
         from transformers import DynamicCache
 
-        key = (id(history), tgt_prompt)
-        if self._prefix is not None and self._prefix[0] == key:
-            return self._prefix
-        ids = self._input_ids(history, tgt_prompt)
-        img_pos = (ids[0] == self.image_token_id).nonzero().flatten()
-        split = int(img_pos[-self.image_seq_len])  # first token of the query image's block
-        prefix_emb = self._with_prompt_tokens(self._embed(ids[:, :split], self._image_hidden(self._context(history))))
-        out = self.core.text_model(inputs_embeds=prefix_emb, past_key_values=DynamicCache(), use_cache=True,
-                                   attention_mask=torch.ones(prefix_emb.shape[:2], device=self.device))
-        self._prefix = (key, ids, split, out.past_key_values, prefix_emb.shape[1])
-        return self._prefix
+        # the history itself is kept, not its id(): the address of a forgotten one can be given to the next user
+        if self._prefix is None or self._prefix[0] is not history or not torch.equal(self._prefix[1], ids):
+            embeds = self._with_prompt_tokens(self._embed(ids, self._image_hidden(self._context(history))))
+            out = self.core.text_model(inputs_embeds=embeds, past_key_values=DynamicCache(), use_cache=True,
+                                       attention_mask=torch.ones(embeds.shape[:2], device=self.device))
+            self._prefix = (history, ids, out.past_key_values, embeds.shape[1])
+        return self._prefix[2:]
 
     @torch.no_grad()
     def score(self, images, history: UserHistory, tgt_prompt: str = "") -> List[float]:
         """P('+') per image, reusing the user-context KV cache across images."""
-        _, ids, split, cache, prefix_len = self._build_prefix(history, tgt_prompt)
+        ids = self._input_ids(history, tgt_prompt)
+        split = int((ids[0] == self.image_token_id).nonzero().flatten()[-self.image_seq_len])  # first token of the query image's block
+        cache, prefix_len = self._once_per_user(history, ids[:, :split])
         suffix = ids[:, split:]
         out: List[float] = []
         for i in range(0, len(images), self.max_batch):
@@ -303,30 +335,42 @@ class LearnUserPrefReward:
         return [2.0 * p - 1.0 for p in self.scorer.score(list(images), self.history, tgt)]
 
 
-# ----------------------------------------------------------------------------- cheap fallback
+# ----------------------------------------------------------------------------- the small judge
 
 
-class PickScoreUserProxy:
-    """cos(image, mean(liked)) - cos(image, mean(disliked)) in PickScore's image space."""
+class TasteDirection:
+    """
+    How far a picture lies in the direction from the disliked pictures to the liked ones.
 
-    def __init__(self, liked_images, disliked_images=(), device: str = None):
-        from .quality import PickScore
+    It looks with two pairs of eyes: a CLIP model for whatever is in the picture, and the light meter, because CLIP hardly
+    sees light. Each is measured in units of how much this user's pairs differ in it. So both count, and where the pairs
+    agree with each other counts more. `see` is any CLIP model with .images, by default PickScore's, which is loaded anyway.
+    """
 
-        self.ps = PickScore(device)
-        self.device = self.ps.device
-        self.direction = self._mean(liked_images)
-        if disliked_images:
-            self.direction = self.direction - self._mean(disliked_images)
-        self.direction = self.direction / self.direction.norm()
+    def __init__(self, history: UserHistory, see=None, light_meter: bool = True):
+        if see is None:
+            from . import get
 
-    @torch.no_grad()
-    def _embed(self, images) -> torch.Tensor:
-        px = self.ps.processor(images=list(images), return_tensors="pt")["pixel_values"].to(self.device, self.ps.dtype)
-        e = self.ps.model.get_image_features(pixel_values=px).float()
-        return e / e.norm(dim=-1, keepdim=True)
-
-    def _mean(self, images) -> torch.Tensor:
-        return self._embed(images).mean(0)
+            see = get("PickScore")
+        self.eyes = [see.images] + ([light_readings] if light_meter else [])
+        self.directions = []
+        for look in self.eyes:
+            steps = look(history.liked).float() - look(history.disliked).float()
+            self.directions.append(steps.mean(0) / steps.pow(2).sum(1).mean().clamp(min=1e-9))
 
     def __call__(self, images, prompts=None) -> List[float]:
-        return ((self._embed(images) @ self.direction) * 5.0).cpu().tolist()
+        return sum((look(images).float() @ direction).cpu() for look, direction in zip(self.eyes, self.directions)).tolist()
+
+
+def light_readings(images) -> torch.Tensor:
+    """What the light meter reads: one row per picture, in its units."""
+    return torch.tensor([[reading[k] / unit for k, unit in UNITS.items()] for reading in map(read_light, images)])
+
+
+def light_in_words(history: UserHistory) -> List[str]:
+    """What the pairs say about the light this user likes. Only what they clearly agree on, the clearest first."""
+    steps = light_readings(history.liked) - light_readings(history.disliked)
+    if len(steps) < 4:
+        return []  # too few to tell a preference from chance
+    clear = (steps.mean(0) / (steps.std(0) / len(steps) ** 0.5).clamp(min=1e-9)).tolist()
+    return [WORDS[k][value < 0] for k, value in sorted(zip(UNITS, clear), key=lambda item: -abs(item[1])) if abs(value) > 3]

@@ -1,0 +1,172 @@
+{
+ "look": "sunlit cafe",
+ "finished": 0.6,
+ "cut": 2,
+ "weights": {
+  "identity": 20.397729067299636,
+  "lighting": 1.4969032399498303,
+  "quality": 76.13796906731032
+ },
+ "portraits": [
+  {
+   "face": 0,
+   "light": 0,
+   "image": "face0_light0.jpg",
+   "scores": {
+    "identity": 0.7328835725784302,
+    "lighting": -2.186975005723428,
+    "quality": 0.19775390625
+   }
+  },
+  {
+   "face": 1,
+   "light": 0,
+   "image": "face1_light0.jpg",
+   "scores": {
+    "identity": 0.6542893648147583,
+    "lighting": -2.1048401410909445,
+    "quality": 0.1959228515625
+   }
+  },
+  {
+   "face": 2,
+   "light": 0,
+   "image": "face2_light0.jpg",
+   "scores": {
+    "identity": 0.6601229906082153,
+    "lighting": -2.214095629205229,
+    "quality": 0.202392578125
+   }
+  },
+  {
+   "face": 3,
+   "light": 0,
+   "image": "face3_light0.jpg",
+   "scores": {
+    "identity": 0.72110515832901,
+    "lighting": -2.0922513413770947,
+    "quality": 0.1988525390625
+   }
+  },
+  {
+   "face": 0,
+   "light": 1,
+   "image": "face0_light1.jpg",
+   "scores": {
+    "identity": 0.7473925352096558,
+    "lighting": -2.018929686933283,
+    "quality": 0.197021484375
+   }
+  },
+  {
+   "face": 1,
+   "light": 1,
+   "image": "face1_light1.jpg",
+   "scores": {
+    "identity": 0.655074954032898,
+    "lighting": -2.168296385128709,
+    "quality": 0.1986083984375
+   }
+  },
+  {
+   "face": 2,
+   "light": 1,
+   "image": "face2_light1.jpg",
+   "scores": {
+    "identity": 0.6704755425453186,
+    "lighting": -2.2543306578854536,
+    "quality": 0.1954345703125
+   }
+  },
+  {
+   "face": 3,
+   "light": 1,
+   "image": "face3_light1.jpg",
+   "scores": {
+    "identity": 0.7028091549873352,
+    "lighting": -2.0212412146557823,
+    "quality": 0.2008056640625
+   }
+  },
+  {
+   "face": 0,
+   "light": 2,
+   "image": "face0_light2.jpg",
+   "scores": {
+    "identity": 0.7405424118041992,
+    "lighting": -2.324068297355625,
+    "quality": 0.198486328125
+   }
+  },
+  {
+   "face": 1,
+   "light": 2,
+   "image": "face1_light2.jpg",
+   "scores": {
+    "identity": 0.6615981459617615,
+    "lighting": -2.2836734961078253,
+    "quality": 0.1976318359375
+   }
+  },
+  {
+   "face": 2,
+   "light": 2,
+   "image": "face2_light2.jpg",
+   "scores": {
+    "identity": 0.6588935852050781,
+    "lighting": -2.3915157070267625,
+    "quality": 0.201416015625
+   }
+  },
+  {
+   "face": 3,
+   "light": 2,
+   "image": "face3_light2.jpg",
+   "scores": {
+    "identity": 0.7281333208084106,
+    "lighting": -2.311094839958766,
+    "quality": 0.1988525390625
+   }
+  },
+  {
+   "face": 0,
+   "light": 3,
+   "image": "face0_light3.jpg",
+   "scores": {
+    "identity": 0.7376284003257751,
+    "lighting": -1.9327727091538085,
+    "quality": 0.1982421875
+   }
+  },
+  {
+   "face": 1,
+   "light": 3,
+   "image": "face1_light3.jpg",
+   "scores": {
+    "identity": 0.6561639904975891,
+    "lighting": -2.0943217646506236,
+    "quality": 0.1981201171875
+   }
+  },
+  {
+   "face": 2,
+   "light": 3,
+   "image": "face2_light3.jpg",
+   "scores": {
+    "identity": 0.6696088910102844,
+    "lighting": -2.1051257992709536,
+    "quality": 0.19384765625
+   }
+  },
+  {
+   "face": 3,
+   "light": 3,
+   "image": "face3_light3.jpg",
+   "scores": {
+    "identity": 0.7034426927566528,
+    "lighting": -1.910722026019969,
+    "quality": 0.2032470703125
+   }
+  }
+ ]
+}

@@ -1,0 +1,172 @@
+{
+ "look": "neon night",
+ "finished": 0.6,
+ "cut": 2,
+ "weights": {
+  "identity": 20.397729067299636,
+  "lighting": 1.4969032399498303,
+  "quality": 76.13796906731032
+ },
+ "portraits": [
+  {
+   "face": 0,
+   "light": 0,
+   "image": "face0_light0.jpg",
+   "scores": {
+    "identity": 0.6820831298828125,
+    "lighting": -0.19823901841221042,
+    "quality": 0.2176513671875
+   }
+  },
+  {
+   "face": 1,
+   "light": 0,
+   "image": "face1_light0.jpg",
+   "scores": {
+    "identity": 0.6610879302024841,
+    "lighting": -0.1783305441770493,
+    "quality": 0.2147216796875
+   }
+  },
+  {
+   "face": 2,
+   "light": 0,
+   "image": "face2_light0.jpg",
+   "scores": {
+    "identity": 0.734419584274292,
+    "lighting": -0.08763833162327603,
+    "quality": 0.2181396484375
+   }
+  },
+  {
+   "face": 3,
+   "light": 0,
+   "image": "face3_light0.jpg",
+   "scores": {
+    "identity": 0.661139726638794,
+    "lighting": -0.31826179526947745,
+    "quality": 0.210205078125
+   }
+  },
+  {
+   "face": 0,
+   "light": 1,
+   "image": "face0_light1.jpg",
+   "scores": {
+    "identity": 0.6944662928581238,
+    "lighting": -0.872855311822819,
+    "quality": 0.2188720703125
+   }
+  },
+  {
+   "face": 1,
+   "light": 1,
+   "image": "face1_light1.jpg",
+   "scores": {
+    "identity": 0.6592727899551392,
+    "lighting": -0.8946988504200648,
+    "quality": 0.2152099609375
+   }
+  },
+  {
+   "face": 2,
+   "light": 1,
+   "image": "face2_light1.jpg",
+   "scores": {
+    "identity": 0.7439514994621277,
+    "lighting": -0.7244686459050924,
+    "quality": 0.2193603515625
+   }
+  },
+  {
+   "face": 3,
+   "light": 1,
+   "image": "face3_light1.jpg",
+   "scores": {
+    "identity": 0.685786247253418,
+    "lighting": -0.7285094467461796,
+    "quality": 0.2108154296875
+   }
+  },
+  {
+   "face": 0,
+   "light": 2,
+   "image": "face0_light2.jpg",
+   "scores": {
+    "identity": 0.6815886497497559,
+    "lighting": -0.19197851088618578,
+    "quality": 0.2176513671875
+   }
+  },
+  {
+   "face": 1,
+   "light": 2,
+   "image": "face1_light2.jpg",
+   "scores": {
+    "identity": 0.6703578233718872,
+    "lighting": -0.2999837014363059,
+    "quality": 0.213134765625
+   }
+  },
+  {
+   "face": 2,
+   "light": 2,
+   "image": "face2_light2.jpg",
+   "scores": {
+    "identity": 0.7058413028717041,
+    "lighting": -0.4074276550710597,
+    "quality": 0.216064453125
+   }
+  },
+  {
+   "face": 3,
+   "light": 2,
+   "image": "face3_light2.jpg",
+   "scores": {
+    "identity": 0.676645815372467,
+    "lighting": -0.32476025484962895,
+    "quality": 0.209228515625
+   }
+  },
+  {
+   "face": 0,
+   "light": 3,
+   "image": "face0_light3.jpg",
+   "scores": {
+    "identity": 0.6800978779792786,
+    "lighting": -0.07771173101068443,
+    "quality": 0.2203369140625
+   }
+  },
+  {
+   "face": 1,
+   "light": 3,
+   "image": "face1_light3.jpg",
+   "scores": {
+    "identity": 0.6651520729064941,
+    "lighting": -0.05459430050087312,
+    "quality": 0.215576171875
+   }
+  },
+  {
+   "face": 2,
+   "light": 3,
+   "image": "face2_light3.jpg",
+   "scores": {
+    "identity": 0.7275368571281433,
+    "lighting": -0.1185645059993662,
+    "quality": 0.2193603515625
+   }
+  },
+  {
+   "face": 3,
+   "light": 3,
+   "image": "face3_light3.jpg",
+   "scores": {
+    "identity": 0.6591167449951172,
+    "lighting": -0.36146270479106496,
+    "quality": 0.207763671875
+   }
+  }
+ ]
+}

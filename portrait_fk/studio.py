@@ -4,10 +4,13 @@ Make a portrait of one person, steered by judges whose WHEN and WHERE were measu
     python -m portrait_fk.studio me.jpg --look "golden hour"
     python -m portrait_fk.studio me.jpg --light-from sunset.jpg       # any picture as the second parent
     python -m portrait_fk.studio me.jpg --look "neon night" --laptop  # without an NVIDIA GPU
+    python -m portrait_fk.studio me.jpg --likes yes/ --dislikes no/   # in your own taste
 
 With --light-from, all four portraits get the light of that picture when they are 60% finished, and
-the judges only choose among faces. Saves the best of 4 portraits, the other 3 and their family tree
-in runs/studio. The photo stays on this computer. Only use photos of people who agreed to it.
+the judges only choose among faces. --likes and --dislikes are two folders with about 8 pictures each,
+best in pairs with the same names: this one I like, this one I don't. Saves the best of 4 portraits,
+the other 3 and their family tree in runs/studio. All pictures stay on this computer. Only use photos
+of people who agreed to it.
 """
 
 from __future__ import annotations
@@ -16,7 +19,7 @@ import argparse
 import json
 import os
 
-from portrait_fk.eval.experiment import METHODS
+from portrait_fk.eval.experiment import IMPORTANCE, METHODS
 from portrait_fk.generate import SteerConfig, steer
 from portrait_fk.parts import PartTable
 from portrait_fk.trust import TrustTable
@@ -37,6 +40,20 @@ def latents_of(picture, pipe):
         return encode(pixels.to(pipe.device, pipe.unet.dtype))[0]
 
 
+def personal_taste(args, known: dict):
+    """The judge of the user's own taste, and the weights with which it takes the place of the judge of average taste."""
+    from portrait_fk.rewards.personal import TASTE, TasteDirection, UserHistory, light_in_words
+    from portrait_fk.rewards.vibe import ClipEncoder
+
+    history = UserHistory.from_folders(args.likes, args.dislikes)
+    print(f"Your taste in light, from {len(history.liked)} pairs: {', '.join(light_in_words(history)) or 'nothing that all pairs agree on'}")
+    see = ClipEncoder("openai/clip-vit-base-patch16") if args.laptop else None  # a laptop has no room for PickScore's eyes
+    taste = TasteDirection(history, see)
+    weights = {k: known["weights"][k] for k in ("identity", "lighting")}
+    one_spread = weights["identity"] * known["trust"]["scale"]["identity"] / IMPORTANCE["identity"]  # what an importance of 1 is worth
+    return taste, {**weights, "personal": TASTE * one_spread / known["taste_spread"]}
+
+
 def main(argv=None) -> str:
     with open(os.path.join(_ROOT, "configs", "prompts.json")) as f:
         looks = {look["name"]: look for look in json.load(f)}
@@ -46,18 +63,22 @@ def main(argv=None) -> str:
     ap.add_argument("--light-from", help="any picture: the portrait gets its light, instead of the look's own light")
     ap.add_argument("--person", help='who it is in a few words, e.g. "a woman with short grey hair": the photo passes on the face, but hardly the hair or the age')
     ap.add_argument("--prompt", help="your own scene, instead of the look's")
+    ap.add_argument("--likes", help="folder with pictures you like: your taste takes the place of the judge of average taste")
+    ap.add_argument("--dislikes", help="folder with as many pictures you don't like")
     ap.add_argument("--laptop", action="store_true", help="the smaller model on an Intel graphics chip")
-    ap.add_argument("--calibration", help="calibration.json from the results folder of an experiment with the same model")
+    ap.add_argument("--calibration", help="calibration.json of your own experiment with the same model; default: what ours measured (configs/)")
     ap.add_argument("--seed", type=int, default=0, help="another number gives other portraits")
     ap.add_argument("--out", help="folder for the results")
     args = ap.parse_args(argv)
     if not (args.look or args.light_from):
         args.look = "golden hour"
-    known = args.calibration or os.path.join(_ROOT, "configs", "calibration_laptop.json")
-    if not (args.laptop or args.calibration):
-        ap.error("--calibration is needed for the full model: run the experiment and its report first")
-    with open(known) as f:
-        known = json.load(f)
+    if bool(args.likes) != bool(args.dislikes):
+        ap.error("--likes and --dislikes belong together: a taste is the difference between the two")
+    known = {}
+    for file in (os.path.join(_ROOT, "configs", f"calibration_{'laptop' if args.laptop else 'gpu'}.json"), args.calibration):
+        if file:
+            with open(file) as f:
+                known.update(json.load(f))
 
     from PIL import Image, ImageOps
 
@@ -79,7 +100,8 @@ def main(argv=None) -> str:
     stem = lambda path: os.path.splitext(os.path.basename(path))[0]
     out = args.out or os.path.join("runs", "studio", f"{stem(args.photo)}_{(args.look or stem(args.light_from)).replace(' ', '_')}_{args.seed}")
     prompt = about(args.prompt or (looks[args.look]["prompt"] if args.look else NEUTRAL), args.person)
-    reward = build_portrait_reward(reference_face=face, light=light, quality=known["quality"], weights={**known["weights"], "diversity": 0})
+    taste, weights = personal_taste(args, known) if args.likes else (None, known["weights"])
+    reward = build_portrait_reward(reference_face=face, light=light, quality=None if taste else known["quality"], include_personal=taste, weights={**weights, "diversity": 0})
     cfg = SteerConfig.for_steps(known["time_steps"], num_particles=4, **METHODS["two_parents"], **getattr(pipe, "size", {}))
     images, tracer = steer(pipe, prompt, reward, cfg, seed=args.seed, trust=TrustTable.from_dict(known["trust"]),
                            parts=PartTable(**known["parts"]), given_light=latents_of(light, pipe) if args.light_from else None,

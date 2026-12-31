@@ -45,6 +45,13 @@ class StandInClip:
         return torch.from_numpy(np.stack([embed(im, 32, 7) for im in images]))
 
 
+class StandInQuality(StandInClip):
+    """Likes red pictures."""
+
+    def __call__(self, images, prompts):
+        return [float(np.asarray(im, dtype=np.float32)[..., 0].mean() / 255) for im in images]
+
+
 @pytest.fixture(scope="module")
 def pipe():
     return tiny_pipeline()
@@ -63,10 +70,8 @@ def small_world(pipe, monkeypatch, tmp_path):
     monkeypatch.setattr(identity, "FaceAnalyzer", StandInFaces(1))
     monkeypatch.setattr(identity, "FaceNetAnalyzer", StandInFaces(2))
     monkeypatch.setattr(vibe, "ClipEncoder", StandInClip)
-    red = lambda images, prompts: [float(np.asarray(im, dtype=np.float32)[..., 0].mean() / 255) for im in images]
-    monkeypatch.setitem(rewards._REGISTRY, "PickScore", red)
-    monkeypatch.setitem(rewards._REGISTRY, "ImageReward", red)
-    monkeypatch.setitem(rewards._REGISTRY, "Aesthetic", red)
+    for name in ("PickScore", "ImageReward", "Aesthetic"):
+        monkeypatch.setitem(rewards._REGISTRY, name, StandInQuality())
 
     faces = tmp_path / "faces"
     faces.mkdir()
@@ -100,6 +105,8 @@ def test_real_experiment_from_faces_to_report(small_world, pipe, capsys):
     assert set(num["part_curves"]) == {1, 2, 4, 8, 16} and "## Where does each judge look?" in page
     json.dumps(num, allow_nan=False)
     steer_a_new_face(out, pipe)
+    capsys.readouterr()
+    what_came_after(out, tmp, pipe, capsys)
 
 
 def steer_a_new_face(out, pipe):
@@ -124,6 +131,53 @@ def steer_a_new_face(out, pipe):
                            parts=best_cut(plain, weights), seed=0, ip_adapter_image_embeds=faceid_embeds(face, pipe))
     assert len(images) == 4 and all("trust" in s and "light_from" in s for s in tracer.steps[:-1])
     assert set(reward.last_components) == {"identity", "lighting", "quality"}
+
+
+def what_came_after(out, tmp, pipe, capsys):
+    """The follow-up tests on the real pipeline: four faces in one light, somebody's taste, and a portrait in that taste."""
+    from argparse import Namespace
+
+    from portrait_fk import studio
+    from scripts import four_faces, taste_test
+
+    args = Namespace(after=out, out=str(tmp / "four"), faces=None, prompts="configs/prompts.json", repeats=[0, 1], pairs=2)
+    with pytest.raises(SystemExit, match="other faces or looks"):  # the main experiment here had one look only
+        json.dump([{**look, "name": "another"} for look in json.load(open(args.prompts))], open(tmp / "other.json", "w"))
+        four_faces.make(Namespace(**{**vars(args), "prompts": str(tmp / "other.json")}))
+    asked = []
+    compute, pipe.memo.compute = pipe.memo.compute, lambda *a, **k: asked.append(1) or compute(*a, **k)
+    four_faces.make(args)
+    pipe.memo.compute = compute
+    with open(tmp / "four" / "images.csv", newline="") as f:
+        shared = {r["run_id"] for r in csv.DictReader(f) if int(r["swaps"]) > 0}
+    # a run that shares its light repeats only the 3 of 10 steps after that; one without a better light repeats nothing
+    assert len(asked) == 4 * 10 + 3 * len(shared) and shared
+    num = four_faces.score(args)
+    page = capsys.readouterr().out
+    assert num["runs"] == 4 and num["pairs"] == 2 and 0 < num["extra_time"] and "Extra time" in page and "Toy" not in page
+    assert os.path.exists(tmp / "four" / "four_faces.jpg")
+
+    taste = Namespace(portraits=args.out, after=out, out=str(tmp / "taste"), judge="small", faces=None, prompts=args.prompts, pairs=2)
+    taste_test.judge_portraits(Namespace(**{**vars(taste), "judge": ["small", "clip"]}))
+    taste_test.steer(taste)
+    num = taste_test.score(taste)
+    assert set(num["portraits"]) == {"small", "clip"} and "people" not in num
+    found = num["portraits"]["small"]
+    assert found["runs"] == 4 and all(0 <= right <= 1 for right in found["right"].values()) and found["taste_spread"] > 0
+    assert num["steering"]["steered"]["warmer"]["pairs"] == num["steering"]["choosing"]["warmer"]["pairs"] == 2
+    assert "Portraits for two users with opposite tastes" in capsys.readouterr().out
+    assert len(os.listdir(tmp / "taste" / "liked")) == len(os.listdir(tmp / "taste" / "disliked")) == 2
+
+    photo = str(tmp / "somebody.png")
+    Image.new("RGB", (64, 64), (200, 100, 30)).save(photo)
+    known = json.load(open(os.path.join(out, "calibration.json")))
+    json.dump({**known, "taste_spread": found["taste_spread"]}, open(tmp / "known.json", "w"))
+    options = [photo, "--calibration", str(tmp / "known.json"), "--out", str(tmp / "mine")]
+    made = studio.main([*options, "--likes", str(tmp / "taste" / "liked"), "--dislikes", str(tmp / "taste" / "disliked")])
+    trace = json.load(open(os.path.join(made, "trace.json")))
+    assert set(trace["steps"][0]["candidates"][0]["components"]) == {"identity", "lighting", "personal"}  # no judge of average taste
+    with pytest.raises(SystemExit):
+        studio.main([*options, "--likes", str(tmp / "taste" / "liked")])
 
 
 def test_laptop_experiment_is_marked_afterwards(small_world, pipe, monkeypatch):

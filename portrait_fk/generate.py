@@ -5,7 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Callable, Dict, List, Optional, Tuple, Union
 
 import torch
@@ -47,6 +47,14 @@ class SteerConfig:
             resample_frequency=max(1, round(0.1 * time_steps)),
         )
         return cls(time_steps=time_steps, **{**schedule, **kw})
+
+    def keep_faces(self) -> "SteerConfig":
+        """
+        Nobody is dropped: all count the same, so nobody is copied. With `parts`, everyone gets the best light at the moment
+        when light may change hands. The best picture is chosen at the end. See scripts/four_faces.py.
+        """
+        once = round(SWAP_FROM * self.time_steps)
+        return replace(self, potential_type="diff", ess_target=float(self.num_particles), resampling_t_start=once, resampling_t_end=once)
 
     def fkd_args(self, reward_name: str, tracer: Optional[RunTracer], **extra) -> dict:
         return dict(

@@ -13,9 +13,12 @@ from PIL import Image  # noqa: E402
 from portrait_fk.rewards.personal import (  # noqa: E402
     LearnUserPrefReward,
     LearnUserPrefScorer,
+    TasteDirection,
     UserHistory,
     build_prompt,
+    light_in_words,
     load_preference_tokens,
+    read_table,
 )
 
 TINY = "trl-internal-testing/tiny-Idefics2ForConditionalGeneration"
@@ -75,9 +78,133 @@ def test_reward_range_and_cache_reuse(scorer, history):
     r = LearnUserPrefReward(history, scorer=scorer)
     a = r([rand_img(1)], ["a portrait"])
     prefix = scorer._prefix
-    r([rand_img(2)], ["a portrait"])
-    assert scorer._prefix is prefix  # context not recomputed
+    b = r([rand_img(2)], ["another portrait, with a longer text"])
+    assert scorer._prefix is prefix  # the user's own pictures aren't computed again, not even for another prompt
+    assert b == pytest.approx([2 * scorer.score_uncached([rand_img(2)], history, "another portrait, with a longer text")[0] - 1], abs=1e-4)
     assert -1 <= a[0] <= 1
+
+
+def test_every_user_is_judged_by_their_own_pictures(scorer):
+    """The pictures of a user who is no longer needed must not be used for the next one, whose data may get the same address in memory."""
+    fresh = lambda first: UserHistory(liked=[rand_img(first)], disliked=[rand_img(first + 50)])
+    image = [rand_img(300)]
+    for first in range(400, 406):
+        history = fresh(first)
+        assert scorer.score(image, history) == pytest.approx(scorer.score_uncached(image, history), abs=1e-4)
+        del history
+
+
+class SeesNoLight:
+    """Stands in for CLIP: its vectors say what is in the picture (here: which half is textured), but nothing about the light."""
+
+    def images(self, images):
+        texture = [[np.asarray(half, dtype=np.float32).std() for half in (im.crop((0, 0, 32, 64)), im.crop((32, 0, 64, 64)))] for im in images]
+        e = torch.tensor(np.array(texture)) + 1e-3
+        return e / e.norm(dim=-1, keepdim=True)
+
+
+def picture(colour, busy_left: bool):
+    """A plain colour, with a pattern on one side."""
+    pixels = np.full((64, 64, 3), colour, dtype=np.uint8)
+    side = pixels[:, :32] if busy_left else pixels[:, 32:]
+    side[::2] = side[::2] // 2
+    return Image.fromarray(pixels)
+
+
+WARM, COLD = (230, 160, 90), (90, 160, 230)
+
+
+def test_small_judge_learns_what_the_pairs_have_in_common(tmp_path):
+    new = [picture(WARM, True), picture(WARM, False), picture(COLD, True), picture(COLD, False)]
+    mixed = [True, False, True, False]
+    likes_warm = UserHistory(liked=[picture(WARM, left) for left in mixed], disliked=[picture(COLD, not left) for left in mixed])
+    scores = TasteDirection(likes_warm, SeesNoLight())(new)
+    assert min(scores[:2]) > max(scores[2:])  # it was the light, not the pattern
+    assert light_in_words(likes_warm)[0] == "warm"
+    blind = TasteDirection(likes_warm, SeesNoLight(), light_meter=False)(new)
+    assert blind[0] == pytest.approx(blind[2], abs=1e-3)  # without the light meter it can't tell warm from cold
+
+    likes_left = UserHistory(liked=[picture(c, True) for c in (WARM, COLD)] * 2, disliked=[picture(c, False) for c in (COLD, WARM)] * 2)
+    scores = TasteDirection(likes_left, SeesNoLight())(new)
+    assert min(scores[0], scores[2]) > max(scores[1], scores[3])  # and here it was the pattern
+    assert light_in_words(likes_left) == []
+
+    opposite = UserHistory(liked=likes_warm.disliked, disliked=likes_warm.liked)
+    assert TasteDirection(opposite, SeesNoLight())(new) == pytest.approx([-s for s in TasteDirection(likes_warm, SeesNoLight())(new)], abs=1e-5)
+    assert light_in_words(opposite)[0] == "cold"
+    same = UserHistory(liked=likes_warm.liked, disliked=likes_warm.liked)
+    assert TasteDirection(same, SeesNoLight())(new) == [0, 0, 0, 0]  # nothing to learn, and no division by zero
+
+
+def test_taste_from_two_folders(tmp_path):
+    for name, pictures in (("likes", [picture(WARM, True)] * 3), ("dislikes", [picture(COLD, True)] * 4), ("nothing", [])):
+        (tmp_path / name).mkdir()
+        for i, im in enumerate(pictures):
+            im.save(tmp_path / name / f"{i}.png")
+    history = UserHistory.from_folders(str(tmp_path / "likes"), str(tmp_path / "dislikes"))
+    assert len(history.liked) == len(history.disliked) == 3  # as many of one as of the other
+    with pytest.raises(ValueError, match="no pictures"):
+        UserHistory.from_folders(str(tmp_path / "likes"), str(tmp_path / "nothing"))
+
+
+def real_people(n: int = 6):
+    """A table like that of the large judge's authors: these people like warm pictures."""
+    import io
+
+    import pandas as pd
+
+    def content(im):
+        file = io.BytesIO()
+        im.save(file, "PNG")
+        return file.getvalue()
+
+    warm, cold = content(picture(WARM, True)), content(picture(COLD, False))
+    return pd.DataFrame([{
+        "reference_list": [warm] * 8, "reference_list_bad": [cold] * 8, "reference_prompt_list": ["a cat"] * 8, "prompt": "a dog",
+        "image0": [warm, cold][i % 2], "image1": [cold, warm][i % 2], "label0": 0.5 if i == n - 1 else 1.0 - i % 2} for i in range(n)])
+
+
+def test_choices_of_real_people(tmp_path, monkeypatch):
+    from argparse import Namespace
+
+    import pandas as pd
+
+    from portrait_fk import rewards
+    from portrait_fk.rewards import personal
+    from scripts import taste_test
+
+    for protocol in (2, 4, 5):  # as saved by different versions
+        real_people().to_pickle(tmp_path / "bench.pkl", protocol=protocol)
+        assert read_table(str(tmp_path / "bench.pkl")).equals(real_people())
+    monkeypatch.setattr(personal, "load_benchmark", lambda: read_table(str(tmp_path / "bench.pkl")))
+
+    class LikesNothing(SeesNoLight):
+        def __call__(self, images, prompts):
+            return [0.0] * len(images)
+
+    monkeypatch.setitem(rewards._REGISTRY, "PickScore", LikesNothing())
+    taste_test.judge_people(Namespace(judge=["small", "average"], out=str(tmp_path / "out"), people=None))
+    right = pd.concat([pd.read_csv(tmp_path / "out" / f"people_{name}.csv", index_col="row") for name in ("small", "average")], axis=1)
+    assert len(right) == 5  # the one who couldn't decide is left out
+    assert (right["small"] == 1).all() and (right["average"] == 0.5).all()
+
+
+def test_poisoned_files_are_refused(tmp_path):
+    """Loading a file from the internet must not run code that somebody hid in it."""
+    import os
+    import pickle
+
+    class Poison:
+        def __reduce__(self):
+            return os.mkdir, (str(tmp_path / "ran"),)
+
+    torch.save(Poison(), tmp_path / "prompt_pool.pt")
+    with pytest.raises(pickle.UnpicklingError):
+        load_preference_tokens(str(tmp_path / "prompt_pool.pt"))
+    (tmp_path / "bench.pkl").write_bytes(pickle.dumps(Poison()))
+    with pytest.raises(pickle.UnpicklingError, match="not part of a table"):
+        read_table(str(tmp_path / "bench.pkl"))
+    assert not (tmp_path / "ran").exists()
 
 
 def test_load_real_preference_tokens():

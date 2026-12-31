@@ -2,9 +2,9 @@
 
 [![tests](https://github.com/tdixit547/fk-portrait-steering/actions/workflows/tests.yml/badge.svg?branch=two-parents)](https://github.com/tdixit547/fk-portrait-steering/actions/workflows/tests.yml)
 
-![Eight portraits with two parents](docs/two_parents/two_parents_18_18.jpg)
+![Every face in every light](docs/every_light.jpg)
 
-*One portrait from each of eight plain runs, not hand-picked. The bottom row is the portrait above it in the light of the top row, which it got when it was 60% finished.*
+*Four unfinished portraits hold sixteen: every face (rows) in every light (columns). The framed ones are the four as they were. All people here are invented. These are the first two of [four sheets](docs/mix), not hand-picked.*
 
 An image generator turns noise into a picture in 30 to 50 small steps. **Steering** makes several pictures at once, lets judges score the blurry previews along the way, drops the weak ones and copies the strong ones ([FK steering, Singhal et al. 2025](https://arxiv.org/abs/2501.06848)).
 
@@ -16,6 +16,13 @@ A good portrait needs the right **person**, the right **light** and good **quali
 | **Where** | one total per picture, so a perfect face in bad light is thrown away | every face is judged in the best light on offer and then gets that light, so a portrait can have **two parents** |
 
 Neither is set by hand. When a judge can see, and which part of the picture it looks at, is measured first, on portraits that nobody steers.
+
+**What came out**, on 1,920 portraits with one main comparison that was fixed in advance:
+
+- **A portrait can have two parents.** The light of one and the face of another grow into one picture.
+- **Judging this way beats the official recipe, by a little:** +0.15 standard deviations (95% interval +0.06 to +0.24). All of the gain is in the light.
+- **It does not beat simply making four portraits and keeping the best** (-0.08, interval -0.18 to +0.02). The official recipe loses to that clearly (-0.23).
+- **The likely reason:** steering settles on one face before any judge can tell whose it is. [More below](#why-is-the-best-of-4-so-hard-to-beat).
 
 ## How it works
 
@@ -40,49 +47,96 @@ flowchart TB
 - **Where.** The light of a picture is in its coarsest spatial frequencies, the face in the finer ones. After swapping the coarse part between two finished portraits, a judge's score either follows the light or stays with the face. That share splits every score into a light part and a rest part.
 - **Two parents.** Each portrait is judged by the best child it could have: its own face in the best light that any of the four has, minus what mixing costs. The best light is remembered, and handed over once the picture is 60% finished. The child then has the coarse part of one unfinished picture and the rest of another. This is an orthogonal projection, so the noise in the mix is still ordinary noise, and the model finishes both halves as one picture.
 
-Both ideas in one picture, measured on 96 plain portraits: the light is settled early, by the judge that can see it in a blur, and the face is decided later, once somebody can tell whose it is.
+Both ideas in one picture, measured on 384 plain portraits: the lighting judge has its say about the light almost from the start. The likeness and quality judges get most of theirs only after the middle.
 
-![Who decides what, and when](docs/who_decides.png)
+![Who decides what, and when](docs/results/who_decides.png)
 
 No training is needed. What is learned for one person is always measured on the *other* people.
 
 ## Results
 
-| Question | Answer so far |
+The real portraits below were made by the full model, on the two free graphics cards that Kaggle offers, in 5 hours. [All numbers](docs/results/RESULTS.md), [the same with 8 repeats](docs/results/EIGHT_REPEATS.md), [every portrait's marks](docs/results/images.csv).
+
+| Question | Answer |
 |---|---|
-| Can a portrait have two parents? | **Yes**, tested on real portraits: the light arrives and the face stays |
-| When and where can each judge see? | **Very differently**, measured on 384 real portraits: the light can be judged at 10% of the way, quality from 70% and likeness from 80%, and only the lighting judge looks at the light |
-| Does steering this way work better? | **in the toy world, yes; on real portraits not known yet.** That experiment has 1,920 portraits and one main comparison, fixed in advance. It is ready to run on Colab, and its numbers will go here, whatever they show |
+| Does it beat the official recipe? | **Yes, by a little:** +0.15 standard deviations (95% interval +0.06 to +0.24), better in 68% of 96 matched runs, and on average for all 6 people |
+| Does it beat making 4 portraits and keeping the best? | **No:** -0.08 (-0.18 to +0.02) |
+| Can a portrait have two parents? | **Yes:** 69% of the light arrives (51 to 85%), and the face stays the same (0.98 of 1) |
+| When and where can each judge see? | **Very differently:** the light can be judged at 10% of the way, quality from 70% and likeness from 80%, and only the lighting judge looks at the light |
+
+### Are the portraits better?
+
+![The delivered portraits side by side](docs/results/examples.jpg)
+
+*Not hand-picked: always the first run, and one look per person in a fixed order.*
+
+Differences between the delivered portraits, in standard deviations, with 95% intervals:
+
+| When + where compared with | Likeness | Light | Quality | Overall |
+|---|---|---|---|---|
+| **the official recipe** (main comparison) | -0.02 (-0.11 to +0.07) | **+0.60** (+0.40 to +0.80) | +0.04 (-0.16 to +0.24) | **+0.15** (+0.06 to +0.24) |
+| the best of 4 plain portraits | -0.15 (-0.26 to -0.03) | +0.37 (+0.16 to +0.57) | -0.39 (-0.60 to -0.18) | -0.08 (-0.18 to +0.02) |
+
+Likeness and quality are marked by judges that take no part in steering. Light is a measurement, made with the same meter that steers.
+
+**What we expected.** The prediction was written down before anyone had looked at a single mark of a steered portrait, and so was the decision to add four more repeats for the main comparison:
+
+| Overall mark | Predicted | Measured | With 8 repeats |
+|---|---|---|---|
+| **When + where vs the official recipe** | +0.19 | **+0.15** (+0.06 to +0.24) | +0.12 (+0.02 to +0.22) |
+| Equal pressure at every check vs the official recipe | +0.07 | -0.07 (-0.18 to +0.04) | |
+| + when | +0.10 | +0.13 (+0.04 to +0.22) | |
+| + where | +0.01 | +0.09 (+0.01 to +0.17) | |
+| Official recipe vs the best of 4 plain portraits | +0.10 | **-0.23** (-0.37 to -0.09) | -0.22 (-0.33 to -0.12) |
+| When + where vs the best of 4 plain portraits | +0.29 | **-0.08** (-0.18 to +0.02) | -0.10 (-0.20 to -0.01) |
+
+The main comparison came out as predicted. The comparisons with plain portraits did not: we expected steering to win them.
+
+### Why is the best of 4 so hard to beat?
+
+![One steered run](docs/viewer_demo.png)
+
+*One real run in the viewer. Each column is a check. The bars show how far each judge is believed, dimmed portraits were dropped, and the orange line is the family of the delivered portrait. At the first check, the third portrait is copied four times. The other three faces are gone for good; only the light of the first one comes back (dashed).*
+
+This is the rule, not the exception. **Halfway through, 96% of the official runs and 81% of ours have only one face left.** At that moment the likeness judge's early scores say little about its final ones (correlation 0.32). From then on, the run makes variations of one portrait: at the end, the four differ in likeness only 28 to 42% as much as four plain ones do. Whoever makes four portraits and chooses at the end chooses among four real alternatives, and by then every judge can see.
+
+Part of this is our own design. We made every check equally strict, so on average each one leaves about 1.7 of the 4 portraits in the race: the first check as well as the last, although the judges know far less at the first.
+
+The toy world did not warn us. Steering settles just as early there, but the copies keep changing (50 to 82% of the differences are left), and the judges that steer agree almost perfectly with those that give the marks (0.93 for likeness, against 0.37 for the real ones). So there steering wins by a lot.
+
+**What to try next:** keep all four faces to the end, pass around only the best light, and choose when every judge can see. Calculated from the plain runs and the measured swaps, that should score about 0.07 above the best of the same four portraits (`python scripts/next_idea.py`). This is a calculation, not a result.
 
 ### Can a portrait have two parents?
 
-Yes. 8 plain runs were taken back to a point halfway, and 16 of their portraits finished twice with the same noise: once as they were, once with the light of another portrait ([all numbers](docs/two_parents/TWO_PARENTS.md), made by `scripts/two_parent_test.py`).
+Yes. 24 plain runs of the full model were taken back to a point halfway, and all 96 portraits finished twice with the same noise: once as they were, once with the light of another portrait ([all numbers and pictures](docs/two_parents_full_model/TWO_PARENTS.md), made by `scripts/two_parent_test.py`).
 
 | The light changes hands | How much of the light arrives | Same face | Cost in quality |
 |---|---|---|---|
-| when 30% finished | 73% | 0.68 ± 0.08 | 0.41 ± 0.29 SD |
-| **when 60% finished** (used) | **77%** (95% interval 45 to 100%) | **0.92 ± 0.03** | 0.17 ± 0.16 SD |
-| when 80% finished | 78% | 0.94 ± 0.01 | 0.02 ± 0.15 SD |
+| when 30% finished | 62% | 0.97 ± 0.01 | 0.05 ± 0.05 SD |
+| **when 60% finished** (used) | **69%** (95% interval 51 to 85%) | **0.98** | 0.09 ± 0.04 SD |
+| when 80% finished | 70% | 0.95 ± 0.02 | 0.12 ± 0.04 SD |
 
-Same face is FaceNet's similarity to the portrait without the swap: 1 is identical, and two different portraits of the same person get 0.41. A light that comes too early also changes hair, clothes and face; one portrait even got sunglasses. A light that was seen at 30%, remembered, and handed over at 60% does as well as a fresh one (79% arrives, same face 0.91).
+Same face is FaceNet's similarity to the portrait without the swap: 1 is identical, and two different portraits of the same person get 0.84. A light that was seen at 30%, remembered, and handed over at 60% does as well as a fresh one (68%, same face 0.98).
 
-**So four unfinished portraits hold sixteen:** every face in every light. The experiment makes them for four people, and `viewer/mix.html` then lets you choose a face and a light.
+The smaller laptop model gave the same answer at 60% ([77% arrives, same face 0.92](docs/two_parents/TWO_PARENTS.md)). There, a light that came at 30% also changed hair, clothes and face; one portrait even got sunglasses.
+
+**So four unfinished portraits hold sixteen:** every face in every light. `viewer/mix.html` lets you choose a face and a light.
 
 ### When and where can each judge see?
 
-Measured on 96 plain runs of 4 portraits with the full model: 6 invented people, each in 4 looks. The first four columns say how well a judge's score at that moment already predicts its final score, among the portraits of one run (correlation: 1 = perfectly, 0 = it is guessing). The last one says how much of the score moves along when the light of two finished portraits is swapped.
+Measured on 96 plain runs of 4 portraits: 6 invented people, each in 4 looks. The first four columns say how well a judge's score at that moment already predicts its final score, among the portraits of one run (correlation: 1 = perfectly, 0 = it is guessing). The last one says how much of the score moves along when the light of two finished portraits is swapped.
 
 | Judge | 10% finished | 30% | 60% | 90% | Follows the light |
 |---|---|---|---|---|---|
-| Lighting | **0.74** | **0.94** | 0.99 | 1.00 | **69%** |
-| Likeness | -0.08 | 0.34 | 0.41 | 0.86 | 1% |
-| Quality | 0.06 | 0.22 | 0.35 | 0.95 | 2% |
+| Lighting | **0.74** | **0.94** | 0.99 | 1.00 | **68%** |
+| Likeness | -0.11 | 0.33 | 0.39 | 0.87 | 1% |
+| Quality | 0.03 | 0.21 | 0.30 | 0.95 | 2% |
 
-Most of the light is in the average colour: 4 of the 16,384 numbers of an unfinished picture carry 69% of what the lighting judge sees in it. The smaller laptop model showed the same order in 24 runs, but there likeness and quality could be seen earlier (0.81 and 0.67 at 60%).
+Most of the light is in the average colour: 4 of the 16,384 numbers of an unfinished picture carry 68% of what the lighting judge sees in it. The smaller laptop model showed the same order in 24 runs, but there likeness and quality could be seen earlier (0.81 and 0.67 at 60%).
 
 ### Toy world
 
-Cartoon portraits from an exact mini-model: 1,920 images in two minutes, with the same steering code, and judges that see about as early as the real ones did in the 8 runs above. This shows that the method does what it should, not that real portraits get better ([full page](docs/toy_results/RESULTS.md)). Overall marks in standard deviations, 96 matched runs per method:
+Cartoon portraits from an exact mini-model: 1,920 images in two minutes, with the same steering code, and judges that see about as early as those of the laptop model did. This shows that the method does what it should, not what it is worth on real portraits: there the gain was +0.15, not +0.52 ([full page](docs/toy_results/RESULTS.md)). Overall marks in standard deviations, 96 matched runs per method:
 
 | Toy world | Known technique | + when | + where | When + where vs the official recipe |
 |---|---|---|---|---|
@@ -101,7 +155,8 @@ So each idea pays when its condition holds, and does no harm when it doesn't.
 | CLIP text prompts as a lighting judge, same relit photo | agrees with the true lighting at +0.52, -0.11 and -0.07, and changes its mind under invisible noise | it doesn't measure lighting, so the light meter replaced it |
 | Resampling code | same decisions as the official `FKD` class for all four potentials | the baseline is the real one |
 | ImageReward with its real weights, on the authors' four example pictures | the scores they publish, within 0.003 | the judge that marks quality is loaded correctly |
-| PickScore | its published weights fit the model built here, name by name and shape by shape | it should load; it hasn't scored an image yet |
+| PickScore | its published weights fit the model built here, name by name and shape by shape; in the full run it agreed with ImageReward at +0.43 | it works, and the two mean something related by quality, not the same |
+| Likeness judges in the full run | ArcFace, which steers, agreed with FaceNet, which marks, at +0.37 | the two often disagree about small differences, so part of what steering gains doesn't show in the marks |
 
 Repeat the judge checks with `python scripts/check_judges.py lighting` (or `likeness`), one to two minutes each on a laptop.
 
@@ -121,11 +176,13 @@ A literature search in December 2026 found no paper that measures when and where
 | [Su et al.](https://arxiv.org/abs/2508.12361) | one steering-strength ramp over time, for one reward | a ramp turns all judges down together; trust changes *which* image wins |
 | [FK steering for crystals](https://arxiv.org/abs/2610.24828) | several rewards, each divided once by its spread among unsteered samples, then fixed | the weights follow what each judge can see |
 
-Three parts are borrowed. Mixing the coarse part of one image with the fine part of another is an old trick ([StyleGAN](https://arxiv.org/abs/1812.04948), [ILVR](https://arxiv.org/abs/2108.02938), [FreeInit](https://arxiv.org/abs/2312.07537)); new here is that judges pick the parents. Dividing each judge by its spread among plain images is also done in the crystals paper. Keeping the selection pressure constant ("steady steering" in the results) is known as adaptive tempering. A fair baseline matters because steering [doesn't always beat](https://arxiv.org/abs/2605.19804) simply making N images and keeping the best.
+Three parts are borrowed. Mixing the coarse part of one image with the fine part of another is an old trick ([StyleGAN](https://arxiv.org/abs/1812.04948), [ILVR](https://arxiv.org/abs/2108.02938), [FreeInit](https://arxiv.org/abs/2312.07537)); new here is that judges pick the parents. Dividing each judge by its spread among plain images is also done in the crystals paper. Keeping the selection pressure constant ("steady steering" in the results) is known as adaptive tempering. A fair baseline matters because steering [doesn't always beat](https://arxiv.org/abs/2605.19804) simply making N images and keeping the best. Here it didn't either.
 
 ## Run it
 
 **On Colab, for free:** [open the notebook](https://colab.research.google.com/github/tdixit547/fk-portrait-steering/blob/two-parents/notebooks/colab_quickstart.ipynb) and choose **Runtime > Run all**. It saves everything on your Google Drive, and continues where it stopped if you run it again.
+
+**On Kaggle, for free, on two graphics cards:** make a new notebook there, paste [kaggle_run.py](notebooks/kaggle_run.py) into its first cell, choose **GPU T4 x2** and **Internet on** in its settings, then **Save & Run All**. This is how the results above were made. The waiting line for the cards can be long (up to one and a half hours for us). The run then takes 5 hours, and your computer can be off.
 
 **On your own NVIDIA graphics card**, with PyTorch installed:
 
@@ -133,6 +190,7 @@ Three parts are borrowed. Mixing the coarse part of one image with the fine part
 bash scripts/setup_gpu.sh                          # once
 QUICK=1 bash scripts/run_experiment.sh runs/main   # 40 images: tries every part and estimates the full run's time
 bash scripts/run_experiment.sh runs/main           # 1,920 images; run it again after an interruption, it continues
+bash scripts/run_two_gpus.sh runs/main             # the same and the two extra tests, on two cards
 ```
 
 **On a laptop with an Intel graphics chip**, no NVIDIA GPU needed:
@@ -144,7 +202,7 @@ bash scripts/run_laptop.sh runs/laptop             # 576 real portraits in about
 
 If no faces are given, synthetic ones are generated, so no real person's photo is needed.
 
-**A portrait of one person**, steered by what the experiment measured. Choose one of the four looks, or give any picture: it becomes the second parent, so the portrait gets its light. Say in a few words who it is: the photo passes on the face, but hardly the hair or the age. The photos stay on your computer.
+**A portrait of one person**, steered by what the experiment measured. The measured settings of both models are in `configs/`. Choose one of the four looks, or give any picture: it becomes the second parent, so the portrait gets its light. Say in a few words who it is: the photo passes on the face, but hardly the hair or the age. The photos stay on your computer.
 
 ![One person in the light of two pictures](docs/light_from_a_picture.jpg)
 
@@ -155,18 +213,16 @@ python -m portrait_fk.studio me.jpg --person "a man with a beard" --look "golden
 python -m portrait_fk.studio me.jpg --person "a man with a beard" --light-from sunset.jpg --laptop
 ```
 
+Without `--laptop` it uses the full model on an NVIDIA card. That way has only been tested with a small stand-in model so far.
+
 **Without downloading any models** (after one of the setups above): the tests, the toy world (two minutes) and the viewer.
 
 ```bash
 source .venv/Scripts/activate      # after the laptop setup on Windows; Linux and Mac: .venv/bin/activate
 python -m pytest -q
 python -m portrait_fk.eval.experiment --out runs/toy --toy && python -m portrait_fk.eval.report runs/toy
-python -m http.server              # then open http://localhost:8000/viewer/?run=../runs/demo_synthetic
+python -m http.server              # then open http://localhost:8000/viewer/?run=../runs/demo_portraits
 ```
-
-![The viewer](docs/viewer_demo.png)
-
-*One steered run of cartoon portraits in the viewer. Each column is a check. The bars show how far each judge is believed, dimmed portraits were dropped, the orange line is the family of the delivered portrait, and a dashed line leads to the portrait that gave its light.*
 
 ## The experiment
 
@@ -180,7 +236,7 @@ Each method adds one thing to the one before:
 
 | Method | What it is |
 |---|---|
-| plain | no steering, previews only watched; gives best-of-N, and when and where each judge looks |
+| plain | no steering, previews only watched; gives the best of N, and when and where each judge looks |
 | official | the paper's recipe: running-max potential at the paper's strength (about 5 per standard deviation of the reward) |
 | steady | the same selection pressure at every check, early scores at face value |
 | trust ("when") | steady + a judge counts only once it can see |
@@ -197,7 +253,7 @@ Each method adds one thing to the one before:
 | | GPU | Laptop |
 |---|---|---|
 | Image model | SD1.5 with IP-Adapter-FaceID, 50 steps, 512 x 512 | [BK-SDM-Tiny](https://arxiv.org/abs/2305.15798), a distilled SD1.5, with the same FaceID adapter fitted to its layers, 30 steps, 384 x 512 |
-| Runs | 96 per method | 24 per method |
+| Runs | 96 per method, 192 for the two of the main comparison | 24 per method |
 
 `python -m portrait_fk.eval.report runs/main` turns a run into one page of numbers: the main comparison, what each step adds, how many plain images steering is worth, when and where each judge looks, and a picture sheet that isn't hand-picked.
 
@@ -217,7 +273,10 @@ portrait_fk/
   toy.py               the cartoon world
   faceid.py vendor.py  IP-Adapter-FaceID and the official FK steering code (not modified)
 viewer/                index.html, the family tree of a run (?run=...), and mix.html, every face in every light
-scripts/               setup and run scripts for a GPU and for a laptop, two_parent_test.py, check_judges.py and helpers
+scripts/               setup and run scripts for one or two GPUs and for a laptop, two_parent_test.py, check_judges.py, next_idea.py and helpers
+notebooks/             the whole experiment on Colab and on Kaggle
+configs/               the four looks, and what the experiment measured about the judges of both models
+docs/                  all results: numbers, pictures and every portrait's marks
 ```
 
 ## Traps found along the way
@@ -236,12 +295,16 @@ scripts/               setup and run scripts for a GPU and for a laptop, two_par
 | Copies of one image never separate when sampling is deterministic | DDIM with `eta=1`, as in the paper |
 | Prompts that begin with the light ("neon portrait") often gave no person at all in the small model | prompts name the person first, then the light |
 | Light handed over at 30% of the way also changed hair, clothes and face | it is remembered from the first check on and handed over at 60% |
-| The judges of the toy world saw earlier than real ones, so its gains looked too good | the toy world is sized so that its judges see when the real ones did |
+| The judges of the toy world saw earlier than real ones, so its gains looked too good | the toy world is sized so that its judges see when the real ones did. It was still too kind: its copies change more and its judges agree better, so it promised +0.52 where real portraits gave +0.15 |
+| Steering drops faces before anyone can recognise them. At the end, all four portraits are one face | the report counts how many faces are left after every check, and always compares with the best of the same number of plain portraits |
+| ONNX Runtime can't run one of the face models on a T4 card with CUDA 13 | it moves that model to the processor by itself; the marks were checked again on another computer and agree within 0.001 |
 | A prompt given as text where a list was expected was split into single letters. No error, but the invented faces had nothing to do with their descriptions | both work now, and a number of texts that doesn't fit stops the run |
 
 ## Limits
 
 - 6 synthetic faces and one image model at a time. Pairs that share a face aren't fully independent.
+- The gain over the official recipe is small, and it is all in the light, the one mark that is measured with the same meter that steers.
+- "Better" is what the judges measure. No people were asked.
 - "Light" is broad light and colour, not where a shadow falls. If only the light mattered, editing the colours afterwards could do it too; the point is that the judges choose it together with the face, while the picture is still being made.
 - When and where are measured per judge, not per prompt. A judge that sees early in one kind of scene and late in another gets the average.
 - Strong selection leaves variations of one portrait. The report shows how many families survive.

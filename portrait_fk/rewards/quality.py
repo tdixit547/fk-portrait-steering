@@ -26,12 +26,16 @@ class PickScore:
         self.model = AutoModel.from_pretrained("yuvalkirstain/PickScore_v1", torch_dtype=self.dtype).eval().to(device)
 
     @torch.no_grad()
+    def images(self, images) -> torch.Tensor:
+        """How this model sees the pictures: one unit vector each, like ClipEncoder.images."""
+        pixels = self.processor(images=images, return_tensors="pt")["pixel_values"].to(self.device, self.dtype)
+        e = self.model.get_image_features(pixel_values=pixels)
+        return e / e.norm(dim=-1, keepdim=True)
+
+    @torch.no_grad()
     def __call__(self, images, prompts: List[str]) -> List[float]:
-        img = self.processor(images=images, return_tensors="pt").to(self.device)
         txt = self.processor(text=prompts, padding=True, truncation=True, max_length=77, return_tensors="pt").to(self.device)
-        ie = self.model.get_image_features(pixel_values=img["pixel_values"].to(self.dtype))
-        te = self.model.get_text_features(**txt)
-        ie = ie / ie.norm(dim=-1, keepdim=True)
+        ie, te = self.images(images), self.model.get_text_features(**txt)
         te = te / te.norm(dim=-1, keepdim=True)
         # raw PickScore is logit_scale * cos (~18-23); divide by 100 to keep lambda comparable to other terms
         scores = self.model.logit_scale.exp() * (ie * te).sum(-1) / 100.0

@@ -128,6 +128,15 @@ class RealWorld:
         return Judges(self._images[face], self.prompts[p_idx]["light"], quality=self.quality_judge)
 
 
+def open_world(plan: dict, faces: str, prompts: str):
+    """The toy world or the real one, as the options of an experiment say, or its plan.json."""
+    if plan["toy"]:
+        from portrait_fk.toy import ToyWorld
+
+        return ToyWorld(plan["max_faces"], plan["max_prompts"], plan["toy_caution"], plan["toy_leak"])
+    return RealWorld(faces, prompts, plan["max_faces"], plan["max_prompts"], not plan["no_faceid"], plan["quality_judge"], plan["laptop"])
+
+
 def need_two_faces(faces) -> None:
     if len(faces) < 2:
         raise SystemExit(f"Need at least 2 faces, found {len(faces)}: trust for one face is fitted on the others.")
@@ -192,13 +201,7 @@ def main(argv=None):
         from portrait_fk.laptop import wait_for_mains
 
         wait_for_mains()  # before 3 GB of memory are taken
-    if args.toy:
-        from portrait_fk.toy import ToyWorld
-
-        world = ToyWorld(args.max_faces, args.max_prompts, args.toy_caution, args.toy_leak)
-    else:
-        world = RealWorld(args.faces, args.prompts, args.max_faces, args.max_prompts, not args.no_faceid, args.quality_judge, args.laptop)
-
+    world = open_world(vars(args), args.faces, args.prompts)
     pairs = [(f, p) for f in world.faces for p in range(len(world.prompts))]
     base = SteerConfig.for_steps(args.time_steps, num_particles=args.particles, **getattr(world.pipe, "size", {}))
     todo = [("plain", f, p, 1000 + s) for s in range(args.pool) for f, p in pairs]
@@ -237,28 +240,11 @@ def main(argv=None):
                 cfg = replace(base, **METHODS[method])
                 extra = {"diversity": DIVERSITY} if method == "trust_diverse" else {}
                 reward = world.reward(face, p_idx, known.weights({**IMPORTANCE, **extra}))
-            # The toy world makes hundreds of runs in a minute, so it keeps only the pictures the report shows.
-            keep_images = not world.toy or (seed % 1000 == 0 and (face, p_idx) in example_pairs(world.faces, world.prompts))
-            prompt = about(world.prompts[p_idx]["prompt"], world.people.get(face))
             if args.laptop:
                 wait_for_mains()
-            if not world.toy:
-                world.pipe.memo.start((face, p_idx, seed))
-            images, tracer = steer(world.pipe, prompt, reward, cfg, seed=noise_seed(face, p_idx, seed), trust=trust, parts=parts,
-                                   save_images=keep_images, ip_adapter_image_embeds=world.embeds(face),
-                                   out_dir=os.path.dirname(trace_path(*run)))
-            trace = tracer.to_dict()
-            steering, marks = final_components(trace), world.judges(face, p_idx)(images, prompt)
-            common = dict(run_id=run_id(*run), method=method, face=face, prompt_idx=p_idx, seed=seed,
-                          resamples=sum(s["resampled"] for s in trace["steps"]), families=len(set(lineage_roots(trace))),
-                          swaps=sum(second is not None for s in trace["steps"] for second in s.get("light_from", [])),
-                          wall_seconds=round(trace["meta"]["wall_seconds"], 2), check_seconds=round(trace["meta"]["check_seconds"], 2))
-            writer.writerows(
-                {**common, "slot": i, **{f"steer_{k}": v[i] for k, v in steering.items()}, **{f"judge_{k}": v[i] for k, v in marks.items()}}
-                for i in range(len(images))
-            )
+            writer.writerows(make_run(world, run, cfg, reward, args.out, trust, parts))
             fh.flush()
-            made, images_left = made + len(images), images_left - len(images)
+            made, images_left = made + args.particles, images_left - args.particles
             if not world.toy:
                 per_image = (time.time() - started) / made
                 print(f"{run_id(*run)}  done; {images_left} images left, about {images_left * per_image / 3600:.1f} h", flush=True)
@@ -268,6 +254,26 @@ def main(argv=None):
     elif made and not world.toy:
         per_image = (time.time() - started) / made
         print(f"{per_image:.1f} s per image here. The default experiment has 1,920 images: about {1920 * per_image / 3600:.1f} h.")
+
+
+def make_run(world, run: tuple, cfg: SteerConfig, reward, out: str, trust=None, parts=None) -> List[dict]:
+    """One run: its pictures and family tree are saved in `out`, its images marked by the independent judges. Returns their rows for images.csv."""
+    method, face, p_idx, seed = run
+    prompt = about(world.prompts[p_idx]["prompt"], world.people.get(face))
+    if not world.toy:
+        world.pipe.memo.start((face, p_idx, seed))
+    # The toy world makes hundreds of runs in a minute, so it keeps only the pictures the report shows.
+    keep_images = not world.toy or (seed % 1000 == 0 and (face, p_idx) in example_pairs(world.faces, world.prompts))
+    images, tracer = steer(world.pipe, prompt, reward, cfg, seed=noise_seed(face, p_idx, seed), trust=trust, parts=parts, save_images=keep_images,
+                           ip_adapter_image_embeds=world.embeds(face), out_dir=os.path.join(out, "runs", run_id(*run)))
+    trace = tracer.to_dict()
+    steering, marks = final_components(trace), world.judges(face, p_idx)(images, prompt)
+    common = dict(run_id=run_id(*run), method=method, face=face, prompt_idx=p_idx, seed=seed,
+                  resamples=sum(s["resampled"] for s in trace["steps"]), families=len(set(lineage_roots(trace)) or images),
+                  swaps=sum(second is not None for s in trace["steps"] for second in s.get("light_from", [])),
+                  wall_seconds=round(trace["meta"]["wall_seconds"], 2), check_seconds=round(trace["meta"].get("check_seconds", 0.0), 2))
+    return [{**common, "slot": i, **{f"steer_{k}": v[i] for k, v in steering.items()}, **{f"judge_{k}": v[i] for k, v in marks.items()}}
+            for i in range(len(images))]
 
 
 def keep_finished_runs(csv_path: str, out: str, particles: int) -> set:

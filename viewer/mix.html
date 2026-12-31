@@ -117,7 +117,7 @@
     <div>
       <h2>Does it help?</h2>
       <p id="verdict"></p>
-      <p class="soft" id="marks">The marks come from judges that take no part in steering. <a href="https://github.com/tdixit547/fk-portrait-steering">Code, all numbers and the closest related work</a></p>
+      <p class="soft" id="marks">Likeness and quality are marked by judges that take no part in steering. Light is measured, with the same meter that steers. <a href="https://github.com/tdixit547/fk-portrait-steering">Code, all numbers and the closest related work</a></p>
     </div>
     <div class="rows" id="steps"></div>
   </section>
@@ -207,13 +207,17 @@
   }
 
   function showResults(num) {
-    const pick = (a, b) => num.comparisons[a]?.[b]?.overall, main = pick("two_parents", "official");
+    const pick = (a, b) => num.comparisons[a]?.[b]?.overall, main = pick("two_parents", "official"), plain = pick("two_parents", `best_of_${num.particles}`);
     const steps = [["Equal pressure at every check", pick("steady", "official")], ["Judges count once they can see", pick("trust", "steady")],
       ["Light and face chosen apart", pick("two_parents", "trust")], ["All three together", main]].filter(([, c]) => c);
     if (!main) return;
-    const outcome = main.low > 0 ? "a clear gain" : main.high < 0 ? "clearly worse" : "too small a difference to be sure";
+    const outcome = main.low > 0 ? (main.diff < 0.2 ? "a small gain" : "a clear gain") : main.high < 0 ? "clearly worse" : "too small a difference to be sure";
+    const part = k => num.comparisons.two_parents.official[k], same = k => part(k).low <= 0 && part(k).high >= 0;
+    const onlyLight = !num.toy && part("lighting").low > 0 && same("identity") && same("quality");
     $("verdict").textContent = `On ${main.runs} matched runs with ${main.faces} invented people, the whole method scored ${signed(main.diff)} standard deviations against the published recipe `
-      + `(95% interval ${signed(main.low)} to ${signed(main.high)}): ${outcome}. Its portrait was better in ${Math.round(100 * main.win_rate)}% of the runs.` + (num.toy ? " These are cartoon portraits, not real ones." : "");
+      + `(95% interval ${signed(main.low)} to ${signed(main.high)}): ${outcome}. Its portrait was better in ${Math.round(100 * main.win_rate)}% of the runs.` + (num.toy ? " These are cartoon portraits, not real ones." : "")
+      + (onlyLight ? ` The gain is in the light (${signed(part("lighting").diff)}); likeness (${signed(part("identity").diff)}) and quality (${signed(part("quality").diff)}) stayed the same.` : "")
+      + (plain ? ` But making ${num.particles} portraits without steering and keeping the best is ${plain.low > 0 ? "still worse" : plain.high < 0 ? "better still" : "about as good"} (the method scores ${signed(plain.diff)} against that, ${signed(plain.low)} to ${signed(plain.high)}).` : "");
     const low = Math.min(0, ...steps.map(([, c]) => c.low)) - .05, high = Math.max(0, ...steps.map(([, c]) => c.high)) + .05, x = v => `${100 * (v - low) / (high - low)}%`;
     $("steps").replaceChildren(...steps.map(([title, c]) => make("div", { className: "row" }, make("span", { textContent: title }),
       styled(make("div", { className: "scale" }, make("i"), make("b")), { "--zero": x(0), "--low": x(c.low), "--long": `${100 * (c.high - c.low) / (high - low)}%`, "--mid": x(c.diff) }),

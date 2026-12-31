@@ -49,17 +49,11 @@ def patch() -> None:
     import fkd_pipeline_sd
 
     fkd_pipeline_sd.FKD = TracedFKD
-    try:
-        import fkd_pipeline_sdxl
-
-        fkd_pipeline_sdxl.FKD = TracedFKD
-    except ImportError:
-        pass
     _patched = True
 
 
 def load_pipeline(
-    model_id: str = "stable-diffusion-v1-5/stable-diffusion-v1-5", sdxl: bool = False, dtype=None, device=None,
+    model_id: str = "stable-diffusion-v1-5/stable-diffusion-v1-5", dtype=None, device=None,
     unet_id: str = None, **networks,
 ):
     """
@@ -73,20 +67,16 @@ def load_pipeline(
 
     device = device or default_device()
     patch()
-    if sdxl:
-        from fkd_pipeline_sdxl import FKDStableDiffusionXL as cls
-    else:
-        from fkd_pipeline_sd import FKDStableDiffusion as cls
+    from fkd_pipeline_sd import FKDStableDiffusion
 
-    extra = {} if sdxl else {"safety_checker": None, "requires_safety_checker": False}
-    extra.update(networks)
+    extra = {"safety_checker": None, "requires_safety_checker": False, **networks}
     if unet_id:
         from diffusers import UNet2DConditionModel
 
         extra["unet"] = UNet2DConditionModel.from_pretrained(
             unet_id, subfolder="unet", variant="fp16", torch_dtype=dtype or default_dtype(device)
         )
-    pipe = cls.from_pretrained(model_id, torch_dtype=dtype or default_dtype(device), **extra)
+    pipe = FKDStableDiffusion.from_pretrained(model_id, torch_dtype=dtype or default_dtype(device), **extra)
     pipe.scheduler = DDIMScheduler.from_config(pipe.scheduler.config)
     pipe.set_progress_bar_config(leave=False)
     pipe.enable_vae_slicing()  # decode particles one at a time; cuts peak memory

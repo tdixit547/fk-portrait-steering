@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The whole experiment on a computer with two graphics cards, such as Kaggle's "GPU T4 x2": about 6 hours.
+# The whole experiment on a computer with two graphics cards, such as Kaggle's "GPU T4 x2": 5 hours there.
 #
 #   bash scripts/run_two_gpus.sh OUT           run it again after an interruption, it continues
 #   QUICK=1 bash scripts/run_two_gpus.sh OUT   a few images into OUT_quick, to try every part

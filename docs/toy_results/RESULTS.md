@@ -6,6 +6,8 @@
 
 Our steering (when + where) vs the official recipe, overall mark: **+0.52 (+0.43 to +0.61)** standard deviations, i.e. **better**. Its portrait was better in **90%** of 96 matched runs, and on average for **6 of 6** people.
 
+The simplest alternative is to make 4 plain images and keep the best one. Against that, our steering scores **+0.86 (+0.74 to +0.99)**, i.e. **better**.
+
 What each step adds, on top of the row above it:
 
 | Added | Overall mark (SD) | Matched runs won | Verdict |
@@ -32,7 +34,9 @@ What each step adds, on top of the row above it:
 
 ## The delivered portrait
 
-Likeness and quality are marked by models that take no part in steering. Lighting is a direct measurement of the pixels (0 = on target), so there is no judge to fool.
+Likeness and quality are marked by models that take no part in steering. Lighting is a direct measurement of the pixels (0 = on target), by the same meter that steers: there is no judge to fool, but no second opinion either.
+
+Among the plain portraits of one run, the judges that steer and those that mark agree at 0.93 for likeness and 0.96 for quality (correlation, 1 = perfectly).
 
 | Method | Likeness | Lighting | Quality | Overall (SD) | Families left | No face found |
 |---|---|---|---|---|---|---|
@@ -96,6 +100,35 @@ Correlation between a judge's score on the preview and its score on the finished
 | 40 | 0.84 | 1.00 | 0.71 | 0.86 | 0.86 |
 | 45 | 0.96 | 1.00 | 0.90 | 0.96 | 0.96 |
 | 49 | 1.00 | 1.00 | 1.00 | 1.00 | 1.00 |
+
+## When does steering settle on one face?
+
+Every run starts with 4 different portraits, and every check may replace weak ones by copies of strong ones. The average number of first portraits that still have descendants after each check, and in brackets the share of the runs that have only one left. From then on, all that is left to choose from are variations of the same portrait.
+
+| Step | Official steering | Steady steering | When (ours) | When + where (ours) |
+|---|---|---|---|---|
+| 15 | 1.6 (67%) | 1.7 (43%) | 1.9 (34%) | 1.9 (39%) |
+| 20 | 1.3 (79%) | 1.2 (76%) | 1.3 (75%) | 1.4 (64%) |
+| 25 | 1.2 (83%) | 1.1 (95%) | 1.1 (89%) | 1.1 (86%) |
+| 30 | 1.2 (89%) | 1.0 (99%) | 1.0 (97%) | 1.0 (96%) |
+| 35 | 1.1 (92%) | 1.0 (99%) | 1.0 (98%) | 1.0 (99%) |
+| 40 | 1.1 (92%) | 1.0 (99%) | 1.0 (100%) | 1.0 (100%) |
+| 49 | 1.1 (94%) | 1.0 (99%) | 1.0 (100%) | 1.0 (100%) |
+
+How strict is a check? It weighs the 4 portraits before it copies them, and this many are left in the race on average (4 = all count the same, 1 = one takes it all):
+
+| | Official steering | Steady steering | When (ours) | When + where (ours) |
+|---|---|---|---|---|
+| first check, step 15 | 1.4 | 1.5 | 1.6 | 1.7 |
+| last check before the end, step 40 | 3.1 | 1.6 | 1.6 | 1.6 |
+
+The 4 finished portraits of a steered run keep this much of the differences that 4 plain portraits have. The less is left, the less the final choice can still gain.
+
+| | Official steering | Steady steering | When (ours) | When + where (ours) |
+|---|---|---|---|---|
+| Likeness | 82% | 54% | 52% | 50% |
+| Lighting | 21% | 6% | 5% | 4% |
+| Quality | 91% | 75% | 73% | 74% |
 
 ## Where does each judge look?
 

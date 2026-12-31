@@ -4,6 +4,7 @@ __pycache__/
 third_party/
 runs/*
 !runs/demo_synthetic/
+!runs/demo_portraits/
 data/faces/*
 !data/faces/README.md
 *.onnx

@@ -1,0 +1,609 @@
+{
+  "meta": {
+    "prompt": "a head and shoulders portrait photo of a middle-aged white woman with short grey hair in a jacket looking at the camera, golden hour, 85mm lens",
+    "seed": 2446502979,
+    "config": {
+      "num_particles": 4,
+      "time_steps": 50,
+      "lmbda": 10.0,
+      "potential_type": "diff",
+      "adaptive_resampling": true,
+      "resample_frequency": 5,
+      "resampling_t_start": 15,
+      "resampling_t_end": 40,
+      "guidance_scale": 7.5,
+      "eta": 1.0,
+      "use_smc": true,
+      "watch": false,
+      "swap_tests": [],
+      "ess_target": 1.5,
+      "height": null,
+      "width": null
+    },
+    "reward": "__run__",
+    "parts": {
+      "cut": 1,
+      "share": {
+        "identity": 0.011181986394285392,
+        "lighting": 0.6704505042317797,
+        "quality": 0.02370824089564254
+      },
+      "cost": {
+        "identity": -0.0005407102406024932,
+        "lighting": 0.012480587998694507,
+        "quality": -0.0005474090576171875
+      }
+    },
+    "potential_type": "diff",
+    "lmbda": 10.0,
+    "num_particles": 4,
+    "time_steps": 50,
+    "resampling_steps": [
+      15,
+      20,
+      25,
+      30,
+      35,
+      40,
+      49
+    ],
+    "adaptive_resampling": true,
+    "check_seconds": 14.146519422531128,
+    "wall_seconds": 40.183247327804565,
+    "final": [
+      {
+        "slot": 0,
+        "image": "final/00.png",
+        "scores": {
+          "reward": 27.364195192253458,
+          "reward/identity": 0.676468014717102,
+          "reward/lighting": -0.9539318871052106,
+          "reward/quality": 0.2186279296875
+        }
+      },
+      {
+        "slot": 1,
+        "image": "final/01.png",
+        "scores": {
+          "reward": 27.704242132358843,
+          "reward/identity": 0.7004637718200684,
+          "reward/lighting": -0.9637913811891838,
+          "reward/quality": 0.217041015625
+        }
+      },
+      {
+        "slot": 2,
+        "image": "final/02.png",
+        "scores": {
+          "reward": 27.377707325811045,
+          "reward/identity": 0.6781625747680664,
+          "reward/lighting": -0.9724155808205202,
+          "reward/quality": 0.21875
+        }
+      },
+      {
+        "slot": 3,
+        "image": "final/03.png",
+        "scores": {
+          "reward": 27.552045470799616,
+          "reward/identity": 0.6907737851142883,
+          "reward/lighting": -0.962411337232655,
+          "reward/quality": 0.217529296875
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "sampling_idx": 15,
+      "ess": 1.4999998807907104,
+      "resampled": true,
+      "parents": [
+        2,
+        2,
+        2,
+        2
+      ],
+      "candidates": [
+        {
+          "slot": 0,
+          "reward": 18.401912689208984,
+          "effective_reward": 26.850534439086914,
+          "weight": 0.07838407158851624,
+          "components": {
+            "identity": 0.39011871814727783,
+            "lighting": -1.077344920786301,
+            "quality": 0.174072265625
+          },
+          "thumb": "thumbs/step00_p00.jpg"
+        },
+        {
+          "slot": 1,
+          "reward": 19.00033187866211,
+          "effective_reward": 26.932209014892578,
+          "weight": 0.1090349480509758,
+          "components": {
+            "identity": 0.4192500114440918,
+            "lighting": -1.1662048700622651,
+            "quality": 0.1763916015625
+          },
+          "thumb": "thumbs/step00_p01.jpg"
+        },
+        {
+          "slot": 2,
+          "reward": 21.453981399536133,
+          "effective_reward": 27.427038192749023,
+          "weight": 0.8053457140922546,
+          "components": {
+            "identity": 0.5468076467514038,
+            "lighting": -1.1902423503770185,
+            "quality": 0.1763916015625
+          },
+          "thumb": "thumbs/step00_p02.jpg"
+        },
+        {
+          "slot": 3,
+          "reward": 16.227262496948242,
+          "effective_reward": 26.26091194152832,
+          "weight": 0.00723522063344717,
+          "components": {
+            "identity": 0.35452359914779663,
+            "lighting": -1.3490496012572268,
+            "quality": 0.1591796875
+          },
+          "thumb": "thumbs/step00_p03.jpg"
+        }
+      ],
+      "trust": {
+        "identity": 0.344503070400907,
+        "lighting": 0.930562543932785,
+        "quality": 0.20708899125256552
+      },
+      "strength": 4.04099488259817,
+      "light_from": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "sampling_idx": 20,
+      "ess": 1.8581647872924805,
+      "resampled": true,
+      "parents": [
+        1,
+        1,
+        0,
+        0
+      ],
+      "candidates": [
+        {
+          "slot": 0,
+          "reward": 21.561193466186523,
+          "effective_reward": 27.423377990722656,
+          "weight": 0.6956210732460022,
+          "components": {
+            "identity": 0.5513319969177246,
+            "lighting": -1.1949980659277366,
+            "quality": 0.1767578125
+          },
+          "thumb": "thumbs/step01_p00.jpg"
+        },
+        {
+          "slot": 1,
+          "reward": 21.07476234436035,
+          "effective_reward": 27.366376876831055,
+          "weight": 0.22246788442134857,
+          "components": {
+            "identity": 0.5417909622192383,
+            "lighting": -1.1974040617385056,
+            "quality": 0.172607421875
+          },
+          "thumb": "thumbs/step01_p01.jpg"
+        },
+        {
+          "slot": 2,
+          "reward": 20.529829025268555,
+          "effective_reward": 27.22885513305664,
+          "weight": 0.014215713366866112,
+          "components": {
+            "identity": 0.49304139614105225,
+            "lighting": -1.1594674633146487,
+            "quality": 0.177490234375
+          },
+          "thumb": "thumbs/step01_p02.jpg"
+        },
+        {
+          "slot": 3,
+          "reward": 20.62574005126953,
+          "effective_reward": 27.306888580322266,
+          "weight": 0.06769530475139618,
+          "components": {
+            "identity": 0.5293518304824829,
+            "lighting": -1.195370438748384,
+            "quality": 0.169677734375
+          },
+          "thumb": "thumbs/step01_p03.jpg"
+        }
+      ],
+      "trust": {
+        "identity": 0.30506207284982584,
+        "lighting": 0.9635488667255718,
+        "quality": 0.06331461093434076
+      },
+      "strength": 20.0,
+      "light_from": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "sampling_idx": 25,
+      "ess": 2.6688334941864014,
+      "resampled": false,
+      "parents": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "candidates": [
+        {
+          "slot": 0,
+          "reward": 21.348556518554688,
+          "effective_reward": 27.118955612182617,
+          "weight": 0.19208957254886627,
+          "components": {
+            "identity": 0.519073486328125,
+            "lighting": -1.1731027135312433,
+            "quality": 0.18212890625
+          },
+          "thumb": "thumbs/step02_p00.jpg"
+        },
+        {
+          "slot": 1,
+          "reward": 21.56865882873535,
+          "effective_reward": 27.164794921875,
+          "weight": 0.48046189546585083,
+          "components": {
+            "identity": 0.5332902669906616,
+            "lighting": -1.1992533499486637,
+            "quality": 0.181884765625
+          },
+          "thumb": "thumbs/step02_p01.jpg"
+        },
+        {
+          "slot": 2,
+          "reward": 20.168140411376953,
+          "effective_reward": 26.86864471435547,
+          "weight": 0.00041136328945867717,
+          "components": {
+            "identity": 0.4762651324272156,
+            "lighting": -1.1988665325522108,
+            "quality": 0.1778564453125
+          },
+          "thumb": "thumbs/step02_p02.jpg"
+        },
+        {
+          "slot": 3,
+          "reward": 21.711668014526367,
+          "effective_reward": 27.20256233215332,
+          "weight": 0.32703718543052673,
+          "components": {
+            "identity": 0.5529667139053345,
+            "lighting": -1.231476147910458,
+            "quality": 0.17919921875
+          },
+          "thumb": "thumbs/step02_p03.jpg"
+        }
+      ],
+      "trust": {
+        "identity": 0.31488690624008303,
+        "lighting": 0.9813004297797653,
+        "quality": 0.16412982869905524
+      },
+      "strength": 20.0,
+      "light_from": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "sampling_idx": 30,
+      "ess": 1.4999998807907104,
+      "resampled": true,
+      "parents": [
+        0,
+        1,
+        1,
+        1
+      ],
+      "candidates": [
+        {
+          "slot": 0,
+          "reward": 24.015701293945312,
+          "effective_reward": 27.444942474365234,
+          "weight": 0.19632993638515472,
+          "components": {
+            "identity": 0.5953459739685059,
+            "lighting": -1.1782507586805124,
+            "quality": 0.19873046875
+          },
+          "thumb": "thumbs/step03_p00.jpg"
+        },
+        {
+          "slot": 1,
+          "reward": 24.560771942138672,
+          "effective_reward": 27.584365844726562,
+          "weight": 0.7924742102622986,
+          "components": {
+            "identity": 0.6320605278015137,
+            "lighting": -1.165128074233404,
+            "quality": 0.196044921875
+          },
+          "thumb": "thumbs/step03_p01.jpg"
+        },
+        {
+          "slot": 2,
+          "reward": 22.211177825927734,
+          "effective_reward": 26.968942642211914,
+          "weight": 0.0009469286305829883,
+          "components": {
+            "identity": 0.4995073080062866,
+            "lighting": -1.180290362292349,
+            "quality": 0.19970703125
+          },
+          "thumb": "thumbs/step03_p02.jpg"
+        },
+        {
+          "slot": 3,
+          "reward": 23.123979568481445,
+          "effective_reward": 27.206920623779297,
+          "weight": 0.010248963721096516,
+          "components": {
+            "identity": 0.5512663125991821,
+            "lighting": -1.1928780867244642,
+            "quality": 0.1986083984375
+          },
+          "thumb": "thumbs/step03_p03.jpg"
+        }
+      ],
+      "trust": {
+        "identity": 0.3904063620335163,
+        "lighting": 0.9903158591300778,
+        "quality": 0.3316581412667798
+      },
+      "strength": 10.008101940165943,
+      "light_from": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ]
+    },
+    {
+      "sampling_idx": 35,
+      "ess": 1.4999998807907104,
+      "resampled": true,
+      "parents": [
+        0,
+        0,
+        0,
+        3
+      ],
+      "candidates": [
+        {
+          "slot": 0,
+          "reward": 25.78546714782715,
+          "effective_reward": 27.829402923583984,
+          "weight": 0.8029118776321411,
+          "components": {
+            "identity": 0.6450138092041016,
+            "lighting": -0.9688855865171087,
+            "quality": 0.2054443359375
+          },
+          "thumb": "thumbs/step04_p00.jpg"
+        },
+        {
+          "slot": 1,
+          "reward": 25.38835334777832,
+          "effective_reward": 27.685701370239258,
+          "weight": 0.04401654377579689,
+          "components": {
+            "identity": 0.6212310791015625,
+            "lighting": -0.9762397924002064,
+            "quality": 0.20654296875
+          },
+          "thumb": "thumbs/step04_p01.jpg"
+        },
+        {
+          "slot": 2,
+          "reward": 25.13497543334961,
+          "effective_reward": 27.558454513549805,
+          "weight": 0.011935818940401077,
+          "components": {
+            "identity": 0.6174072623252869,
+            "lighting": -0.9904607804850173,
+            "quality": 0.204345703125
+          },
+          "thumb": "thumbs/step04_p02.jpg"
+        },
+        {
+          "slot": 3,
+          "reward": 25.67804718017578,
+          "effective_reward": 27.7993106842041,
+          "weight": 0.1411358267068863,
+          "components": {
+            "identity": 0.6337467432022095,
+            "lighting": -0.9751026441377421,
+            "quality": 0.2071533203125
+          },
+          "thumb": "thumbs/step04_p03.jpg"
+        }
+      ],
+      "trust": {
+        "identity": 0.4986420041483674,
+        "lighting": 0.9949211706680109,
+        "quality": 0.5582759197116833
+      },
+      "strength": 10.255823612224049,
+      "light_from": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "sampling_idx": 40,
+      "ess": 1.6806586980819702,
+      "resampled": true,
+      "parents": [
+        2,
+        3,
+        3,
+        2
+      ],
+      "candidates": [
+        {
+          "slot": 0,
+          "reward": 25.55983543395996,
+          "effective_reward": 27.16888427734375,
+          "weight": 4.23830897489097e-06,
+          "components": {
+            "identity": 0.6083341836929321,
+            "lighting": -0.9503576963443806,
+            "quality": 0.2119140625
+          },
+          "thumb": "thumbs/step05_p00.jpg"
+        },
+        {
+          "slot": 1,
+          "reward": 26.310178756713867,
+          "effective_reward": 27.651485443115234,
+          "weight": 0.06591937690973282,
+          "components": {
+            "identity": 0.6377804279327393,
+            "lighting": -0.938284751729066,
+            "quality": 0.214111328125
+          },
+          "thumb": "thumbs/step05_p01.jpg"
+        },
+        {
+          "slot": 2,
+          "reward": 26.493547439575195,
+          "effective_reward": 27.704198837280273,
+          "weight": 0.18918024003505707,
+          "components": {
+            "identity": 0.6573415994644165,
+            "lighting": -0.9540634412328388,
+            "quality": 0.211669921875
+          },
+          "thumb": "thumbs/step05_p02.jpg"
+        },
+        {
+          "slot": 3,
+          "reward": 26.537391662597656,
+          "effective_reward": 27.742633819580078,
+          "weight": 0.7448961138725281,
+          "components": {
+            "identity": 0.656561553478241,
+            "lighting": -0.961042993562808,
+            "quality": 0.212646484375
+          },
+          "thumb": "thumbs/step05_p03.jpg"
+        }
+      ],
+      "trust": {
+        "identity": 0.6499338477642684,
+        "lighting": 0.9978492233577844,
+        "quality": 0.8021173705725392
+      },
+      "strength": 20.0,
+      "light_from": [
+        null,
+        null,
+        null,
+        null
+      ]
+    },
+    {
+      "sampling_idx": 49,
+      "ess": 4.0,
+      "resampled": false,
+      "parents": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "candidates": [
+        {
+          "slot": 0,
+          "reward": 27.474340438842773,
+          "effective_reward": 27.474340438842773,
+          "weight": 0.25,
+          "components": {
+            "identity": 0.6815025806427002,
+            "lighting": -0.9518870742943697,
+            "quality": 0.21875
+          },
+          "thumb": "thumbs/step06_p00.jpg"
+        },
+        {
+          "slot": 1,
+          "reward": 27.769136428833008,
+          "effective_reward": 27.769136428833008,
+          "weight": 0.25,
+          "components": {
+            "identity": 0.7026980519294739,
+            "lighting": -0.9612870261640568,
+            "quality": 0.21728515625
+          },
+          "thumb": "thumbs/step06_p01.jpg"
+        },
+        {
+          "slot": 2,
+          "reward": 27.399431228637695,
+          "effective_reward": 27.399431228637695,
+          "weight": 0.25,
+          "components": {
+            "identity": 0.6791027784347534,
+            "lighting": -0.9702162684761675,
+            "quality": 0.21875
+          },
+          "thumb": "thumbs/step06_p02.jpg"
+        },
+        {
+          "slot": 3,
+          "reward": 27.636146545410156,
+          "effective_reward": 27.636146545410156,
+          "weight": 0.25,
+          "components": {
+            "identity": 0.6947972774505615,
+            "lighting": -0.9587879906423218,
+            "quality": 0.217529296875
+          },
+          "thumb": "thumbs/step06_p03.jpg"
+        }
+      ]
+    }
+  ]
+}

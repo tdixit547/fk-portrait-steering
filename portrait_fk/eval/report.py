@@ -67,24 +67,28 @@ class Results:
         self.calibration = calibrate(self.traces)
         self.weights = {face: known.weights(IMPORTANCE) for face, known in self.calibration.items()}
 
-        # Steering score decides which image is delivered; the independent marks say how good it is.
-        df["select"] = 0.0
-        for face, w in self.weights.items():
-            rows = df["face"] == face
-            df.loc[rows, "select"] = total_score({k: df.loc[rows, f"steer_{k}"] for k in IMPORTANCE}, w)
-        # Marks in units of the spread between plain images of the same face and prompt.
         groups = plain.groupby(PAIR)
-        for k in self.marks:
-            centre = groups[f"judge_{k}"].mean().rename("centre")
-            spread = np.sqrt(groups[f"judge_{k}"].var().mean())
-            df[k] = (df[f"judge_{k}"] - df.join(centre, on=PAIR)["centre"]) / spread
-        total = sum(IMPORTANCE[k] for k in self.marks)
-        df["overall"] = sum(IMPORTANCE[k] * df[k] for k in self.marks) / total
+        self.typical = {k: (groups[f"judge_{k}"].mean().rename("centre"), np.sqrt(groups[f"judge_{k}"].var().mean())) for k in self.marks}
+        df = self.rated(df)
         self.pool = df[df["method"] == "plain"]
         steered = df[df["method"] != "plain"]
         self.steered = steered
-        self.delivered = steered.loc[steered.groupby("run_id")["select"].idxmax()]
+        self.delivered = delivered(steered)
         self.methods = [m for m in METHOD_NAMES if m in set(self.delivered["method"])]
+
+    def rated(self, images: pd.DataFrame) -> pd.DataFrame:
+        """
+        Adds to each image its steering score ("select"), which decides what is delivered, and its marks, which say how good
+        it is: in units of the spread between this experiment's plain images of the same face and prompt.
+        """
+        images = images.assign(select=0.0)
+        for face, w in self.weights.items():
+            rows = images["face"] == face
+            images.loc[rows, "select"] = total_score({k: images.loc[rows, f"steer_{k}"] for k in IMPORTANCE}, w)
+        for k, (centre, spread) in self.typical.items():
+            images[k] = (images[f"judge_{k}"] - images.join(centre, on=PAIR)["centre"]) / spread
+        images["overall"] = sum(IMPORTANCE[k] * images[k] for k in self.marks) / sum(IMPORTANCE[k] for k in self.marks)
+        return images
 
     # ---- comparisons -------------------------------------------------------------------------
     def plain_best_of(self, k: float, column: str) -> pd.Series:
@@ -99,12 +103,7 @@ class Results:
         if other.startswith("best_of_"):
             diff = (self.of(method, column) - self.plain_best_of(float(other[8:]), column)).dropna()
             return {**interval(diff), "win_rate": float((diff > 0).mean())}
-        wide = self.delivered.pivot(index=PAIR + ["seed"], columns="method", values=column)
-        diff = (wide[method] - wide[other]).dropna()
-        by_face = diff.groupby(level="face").mean()
-        # Identical outcomes (nothing was resampled differently) count as half a win.
-        return {**interval(diff.groupby(level=PAIR).mean()), "win_rate": float(((diff > 0) + 0.5 * (diff == 0)).mean()), "runs": len(diff),
-                "faces_won": int((by_face > 0).sum()), "faces": len(by_face)}
+        return matched(self.delivered, method, other, column)
 
     def plain_equivalent(self, method: str) -> Optional[float]:
         """How many plain images you'd have to make and pick from to match this method. None = more than the pool."""
@@ -151,10 +150,53 @@ class Results:
             out[step] = {"face_value": within_run_corr(raw, final), "trust": within_run_corr(translated, final)}
         return out
 
+    # ---- when does steering settle on one face? ----------------------------------------------
+    def faces_left(self, method: str) -> Dict[int, dict]:
+        """
+        After each check: how many of the first portraits still have descendants, in what share of the runs it is only one,
+        and how many portraits the weighing left in the race (the effective sample size; all of them = nobody was favoured).
+        """
+        left, race = {}, {}
+        for run in self.steered[self.steered["method"] == method]["run_id"].unique():
+            trace = os.path.join(self.out, "runs", run, "trace.json")
+            family = list(range(self.plan["particles"]))
+            for step in load_trace(trace)["steps"] if os.path.exists(trace) else []:
+                family = [family[parent] for parent in step["parents"]]
+                left.setdefault(step["sampling_idx"], []).append(len(set(family)))
+                race.setdefault(step["sampling_idx"], []).append(step["ess"])
+        return {step: {"faces": float(np.mean(n)), "settled": float(np.mean(np.array(n) == 1)), "in_race": float(np.mean(race[step])), "runs": len(n)}
+                for step, n in sorted(left.items())}
+
+    def variety_left(self, method: str) -> Dict[str, float]:
+        """How much the finished portraits of one run still differ in each mark, compared with those of a plain run."""
+        marks = [f"judge_{k}" for k in self.marks]
+        spread = lambda rows: rows.groupby("run_id")[marks].std().mean()
+        return {k[6:]: float(v) for k, v in (spread(self.steered[self.steered["method"] == method]) / spread(self.pool)).items()}
+
+    def agreement(self) -> Dict[str, float]:
+        """How far the judge that steers and the one that marks agree about the plain portraits of one run (correlation)."""
+        runs = [g for _, g in self.pool.groupby("run_id")]
+        return {k: within_run_corr([g[f"steer_{k}"].to_numpy() for g in runs], [g[f"judge_{k}"].to_numpy() for g in runs]) for k in self.marks}
+
     def cost(self, method: str) -> dict:
         runs = self.steered[self.steered["method"] == method].drop_duplicates("run_id")
         denoise = (runs["wall_seconds"] - runs["check_seconds"]).mean()
         return {"seconds_per_portrait": float(runs["wall_seconds"].mean()), "extra_time": float(runs["check_seconds"].mean() / denoise)}
+
+
+def delivered(images: pd.DataFrame) -> pd.DataFrame:
+    """The image of each run that the steering judges like best."""
+    return images.loc[images.groupby("run_id")["select"].idxmax()]
+
+
+def matched(best: pd.DataFrame, method: str, other: str, column: str) -> dict:
+    """The difference between the delivered images of two methods, run by run from the same noise."""
+    wide = best.pivot(index=PAIR + ["seed"], columns="method", values=column)
+    diff = (wide[method] - wide[other]).dropna()
+    by_face = diff.groupby(level="face").mean()
+    # Identical outcomes (nothing was resampled differently) count as half a win.
+    return {**interval(diff.groupby(level=PAIR).mean()), "win_rate": float(((diff > 0) + 0.5 * (diff == 0)).mean()), "runs": len(diff),
+            "faces_won": int((by_face > 0).sum()), "faces": len(by_face)}
 
 
 def interval(diff: pd.Series) -> dict:
@@ -176,7 +218,8 @@ def compute(r: Results) -> dict:
     numbers = {
         "toy": r.plan["toy"], "laptop": r.plan["laptop"], "runs_done": r.runs_done, "runs_planned": r.runs_planned,
         "pairs": len(r.plan["faces"]) * len(r.plan["prompts"]), "particles": n,
-        "trust_curves": r.trust_curves(), "early_ranking": r.early_ranking(), "part_curves": r.part_curves(),
+        "faces_left": {m: r.faces_left(m) for m in r.methods}, "variety_left": {m: r.variety_left(m) for m in r.methods},
+        "agreement": r.agreement(), "trust_curves": r.trust_curves(), "early_ranking": r.early_ranking(), "part_curves": r.part_curves(),
         "delivered": {}, "comparisons": {}, "plain_curve": {
             k: float(r.plain_best_of(k, "overall").mean()) for k in range(1, r.pool_size + 1)
         },
@@ -240,6 +283,10 @@ def write_markdown(r: Results, num: dict) -> str:
             f"Its portrait was better in **{c['win_rate']:.0%}** of {c['runs']} matched runs, and on average for **{c['faces_won']} of {c['faces']}** people.")
     else:
         add("The main comparison (when + where vs official) has no finished runs yet.")
+    baseline = compared.get("two_parents", {}).get(f"best_of_{n}")
+    if baseline:
+        c = baseline["overall"]
+        add(f"\nThe simplest alternative is to make {n} plain images and keep the best one. Against that, our steering scores **{fmt(c)}**, i.e. **{verdict(c)}**.")
     steps = [(text, compared[new][old]["overall"]) for old, new, text in LADDER if old in compared.get(new, {})]
     if steps:
         add("\nWhat each step adds, on top of the row above it:\n\n| Added | Overall mark (SD) | Matched runs won | Verdict |\n|---|---|---|---|")
@@ -250,7 +297,7 @@ def write_markdown(r: Results, num: dict) -> str:
     for m in r.methods:
         eq = num["delivered"][m]["plain_equivalent"]
         size = f"more than {r.pool_size}" if eq is None else f"about {eq:.0f}"
-        add(f"| {METHOD_NAMES[m]} with {n} images is as good as picking the best of | **{size}** plain images |")
+        add(f"| {METHOD_NAMES[m]} with {n} images is as good as picking the best of | **{size}** plain image{'' if size == 'about 1' else 's'} |")
     for k in IMPORTANCE:
         # the last check looks at the finished picture, so it says nothing about seeing early
         checks = list(num["trust_curves"].items())[:-1]
@@ -267,7 +314,9 @@ def write_markdown(r: Results, num: dict) -> str:
                 f"({num['delivered'][m]['extra_time']:.0%} more than plain) |")
 
     add("\n## The delivered portrait\n\nLikeness and quality are marked by models that take no part in steering. Lighting is a direct "
-        "measurement of the pixels (0 = on target), so there is no judge to fool.\n")
+        "measurement of the pixels (0 = on target), by the same meter that steers: there is no judge to fool, but no second opinion either.\n\n"
+        "Among the plain portraits of one run, the judges that steer and those that mark agree at "
+        + " and ".join(f"{num['agreement'][k]:.2f} for {NAMES[k].lower()}" for k in r.marks if k != "lighting") + " (correlation, 1 = perfectly).\n")
     add("| Method | " + " | ".join(NAMES[k] for k in r.marks) + " | Overall (SD) | Families left | No face found |")
     add("|---|" + "---|" * (len(r.marks) + 3))
     for name, v in num["delivered"].items():
@@ -289,7 +338,7 @@ def write_markdown(r: Results, num: dict) -> str:
         for other, cols in others.items():
             if other.startswith("best_of_"):
                 k = float(other[8:])
-                label = f"best of {k:.0f} plain" if k == n else f"best of {k:.1f} plain (same time)"
+                label = f"best of {k:.0f} plain" if k == n else f"best of {k:.2g} plain (same time)"
             else:
                 label = METHOD_NAMES[other].lower()
             add(f"| {METHOD_NAMES[m]} vs {label} | " + " | ".join(fmt(cols[c]) for c in r.marks + ["overall"])
@@ -308,6 +357,25 @@ def write_markdown(r: Results, num: dict) -> str:
     for s, v in num["trust_curves"].items():
         e = num["early_ranking"][s]
         add(f"| {s} | " + " | ".join(f"{v[k]:.2f}" for k in IMPORTANCE) + f" | {e['face_value']:.2f} | {e['trust']:.2f} |")
+
+    settling = {m: steps for m, steps in num["faces_left"].items() if steps}
+    if settling:
+        add(f"\n## When does steering settle on one face?\n\nEvery run starts with {n} different portraits, and every check may replace weak ones by "
+            "copies of strong ones. The average number of first portraits that still have descendants after each check, and in brackets the "
+            "share of the runs that have only one left. From then on, all that is left to choose from are variations of the same portrait.\n")
+        add("| Step | " + " | ".join(METHOD_NAMES[m] for m in settling) + " |\n|---|" + "---|" * len(settling))
+        for step in sorted({step for steps in settling.values() for step in steps}):
+            cells = [f"{steps[step]['faces']:.1f} ({steps[step]['settled']:.0%})" if step in steps else "" for steps in settling.values()]
+            add(f"| {step} | " + " | ".join(cells) + " |")
+        checks = sorted(set.intersection(*(set(steps) for steps in settling.values())))
+        add(f"\nHow strict is a check? It weighs the {n} portraits before it copies them, and this many are left in the race on average "
+            f"({n} = all count the same, 1 = one takes it all):\n\n| | " + " | ".join(METHOD_NAMES[m] for m in settling) + " |\n|---|" + "---|" * len(settling))
+        for name, step in (("first check", checks[0]), ("last check before the end", checks[-2])):
+            add(f"| {name}, step {step} | " + " | ".join(f"{steps[step]['in_race']:.1f}" for steps in settling.values()) + " |")
+        add(f"\nThe {n} finished portraits of a steered run keep this much of the differences that {n} plain portraits have. The less is left, "
+            "the less the final choice can still gain.\n\n| | " + " | ".join(METHOD_NAMES[m] for m in settling) + " |\n|---|" + "---|" * len(settling))
+        for k in r.marks:
+            add(f"| {NAMES[k]} | " + " | ".join(f"{num['variety_left'][m][k]:.0%}" for m in settling) + " |")
 
     if num["part_curves"]:
         add("\n## Where does each judge look?\n\nMeasured by swapping the light between finished plain images: does a judge's score follow the "
@@ -404,7 +472,7 @@ def charts(r: Results, num: dict) -> None:
     fig, ax = plt.subplots(figsize=(6.4, 3.8))
     ks = list(num["plain_curve"])
     ax.plot(ks, list(num["plain_curve"].values()), color="#9a9a9a", linewidth=2, label="Best of k plain images")
-    for m, colour in zip(r.methods, ("#257de0", "#f47230", "#00b894", "#f2a600")):
+    for m, colour in zip(r.methods, ("#257de0", "#f47230", "#00b894", "#f2a600", "#8e5bd0")):
         y = num["delivered"][m]["overall"]
         ax.plot([num["particles"]], [y], "o", color=colour, markersize=10, markeredgecolor="white", markeredgewidth=2, label=f"{METHOD_NAMES[m]}: {y:+.2f}")
     ax.set_xscale("log", base=2)

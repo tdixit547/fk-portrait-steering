@@ -1,0 +1,172 @@
+{
+ "look": "golden hour",
+ "finished": 0.6,
+ "cut": 2,
+ "weights": {
+  "identity": 20.397729067299636,
+  "lighting": 1.4969032399498303,
+  "quality": 76.13796906731032
+ },
+ "portraits": [
+  {
+   "face": 0,
+   "light": 0,
+   "image": "face0_light0.jpg",
+   "scores": {
+    "identity": 0.6835147142410278,
+    "lighting": -1.2619460745457156,
+    "quality": 0.21826171875
+   }
+  },
+  {
+   "face": 1,
+   "light": 0,
+   "image": "face1_light0.jpg",
+   "scores": {
+    "identity": 0.6057344675064087,
+    "lighting": -1.1839883012574368,
+    "quality": 0.2154541015625
+   }
+  },
+  {
+   "face": 2,
+   "light": 0,
+   "image": "face2_light0.jpg",
+   "scores": {
+    "identity": 0.652981698513031,
+    "lighting": -1.1799374918474237,
+    "quality": 0.22216796875
+   }
+  },
+  {
+   "face": 3,
+   "light": 0,
+   "image": "face3_light0.jpg",
+   "scores": {
+    "identity": 0.6410161256790161,
+    "lighting": -1.2314721946934792,
+    "quality": 0.2130126953125
+   }
+  },
+  {
+   "face": 0,
+   "light": 1,
+   "image": "face0_light1.jpg",
+   "scores": {
+    "identity": 0.6910926699638367,
+    "lighting": -0.5242830807516042,
+    "quality": 0.2191162109375
+   }
+  },
+  {
+   "face": 1,
+   "light": 1,
+   "image": "face1_light1.jpg",
+   "scores": {
+    "identity": 0.615113377571106,
+    "lighting": -0.4393983541394869,
+    "quality": 0.216064453125
+   }
+  },
+  {
+   "face": 2,
+   "light": 1,
+   "image": "face2_light1.jpg",
+   "scores": {
+    "identity": 0.6580052971839905,
+    "lighting": -0.4834899033613468,
+    "quality": 0.2188720703125
+   }
+  },
+  {
+   "face": 3,
+   "light": 1,
+   "image": "face3_light1.jpg",
+   "scores": {
+    "identity": 0.647078275680542,
+    "lighting": -0.4896730689756557,
+    "quality": 0.2130126953125
+   }
+  },
+  {
+   "face": 0,
+   "light": 2,
+   "image": "face0_light2.jpg",
+   "scores": {
+    "identity": 0.6802962422370911,
+    "lighting": -1.134751883997413,
+    "quality": 0.217041015625
+   }
+  },
+  {
+   "face": 1,
+   "light": 2,
+   "image": "face1_light2.jpg",
+   "scores": {
+    "identity": 0.5916633605957031,
+    "lighting": -1.1002348171056662,
+    "quality": 0.21337890625
+   }
+  },
+  {
+   "face": 2,
+   "light": 2,
+   "image": "face2_light2.jpg",
+   "scores": {
+    "identity": 0.6574022769927979,
+    "lighting": -1.0885058998188695,
+    "quality": 0.221435546875
+   }
+  },
+  {
+   "face": 3,
+   "light": 2,
+   "image": "face3_light2.jpg",
+   "scores": {
+    "identity": 0.6358880400657654,
+    "lighting": -1.085820644641747,
+    "quality": 0.211669921875
+   }
+  },
+  {
+   "face": 0,
+   "light": 3,
+   "image": "face0_light3.jpg",
+   "scores": {
+    "identity": 0.68648761510849,
+    "lighting": -1.1489848363502966,
+    "quality": 0.218017578125
+   }
+  },
+  {
+   "face": 1,
+   "light": 3,
+   "image": "face1_light3.jpg",
+   "scores": {
+    "identity": 0.5979201793670654,
+    "lighting": -1.087554597672047,
+    "quality": 0.21435546875
+   }
+  },
+  {
+   "face": 2,
+   "light": 3,
+   "image": "face2_light3.jpg",
+   "scores": {
+    "identity": 0.6481599807739258,
+    "lighting": -1.1097345640897982,
+    "quality": 0.219970703125
+   }
+  },
+  {
+   "face": 3,
+   "light": 3,
+   "image": "face3_light3.jpg",
+   "scores": {
+    "identity": 0.644386887550354,
+    "lighting": -1.1074626974377046,
+    "quality": 0.212158203125
+   }
+  }
+ ]
+}
