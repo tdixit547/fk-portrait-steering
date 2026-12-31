@@ -32,7 +32,7 @@ first = sorted(glob.glob(os.path.join(args.folder, "runs", "two_parents", "*", "
 with zipfile.ZipFile(args.zip, "w", zipfile.ZIP_DEFLATED) as pack:
     for folder, _, files in os.walk(args.folder):
         kind, name = os.path.basename(folder), lambda file: os.path.relpath(os.path.join(folder, file), args.folder)
-        whole = kind not in ("final", "thumbs") or os.path.dirname(folder) in first
+        whole = kind not in ("final", "thumbs") or os.path.dirname(folder) in first or "runs" not in name("").split(os.sep)
         for file in files:
             if whole:
                 pack.write(os.path.join(folder, file), name(file))

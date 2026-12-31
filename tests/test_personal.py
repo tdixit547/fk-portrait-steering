@@ -11,6 +11,7 @@ pytest.importorskip("transformers")
 from PIL import Image  # noqa: E402
 
 from portrait_fk.rewards.personal import (  # noqa: E402
+    SAME_EYES,
     LearnUserPrefReward,
     LearnUserPrefScorer,
     TasteDirection,
@@ -128,6 +129,9 @@ def test_small_judge_learns_what_the_pairs_have_in_common(tmp_path):
     scores = TasteDirection(likes_left, SeesNoLight())(new)
     assert min(scores[0], scores[2]) > max(scores[1], scores[3])  # and here it was the pattern
     assert light_in_words(likes_left) == []
+    judges = TasteDirection(likes_left, SeesNoLight()).judges()  # in steering, one for each pair of eyes
+    assert set(judges) == set(SAME_EYES) and np.add(*[judge(new, ["a prompt"] * 4) for judge in judges.values()]) == pytest.approx(scores)
+    assert judges["taste_rest"](new)[0] > judges["taste_rest"](new)[1] + 0.1 and judges["taste_light"](new) == pytest.approx([0] * 4, abs=0.1)
 
     opposite = UserHistory(liked=likes_warm.disliked, disliked=likes_warm.liked)
     assert TasteDirection(opposite, SeesNoLight())(new) == pytest.approx([-s for s in TasteDirection(likes_warm, SeesNoLight())(new)], abs=1e-5)
@@ -186,10 +190,23 @@ def test_choices_of_real_people(tmp_path, monkeypatch):
 
     monkeypatch.setitem(rewards._REGISTRY, "PickScore", LikesNothing())
     taste_test.judge_people(Namespace(judge=["small", "average"], out=str(tmp_path / "out"), each=5))
-    right = pd.concat([pd.read_csv(tmp_path / "out" / f"people_{name}.csv", index_col=["row", "person"]) for name in ("small", "average")], axis=1)
-    assert list(right.index) == [(0, 7), (1, 7), (4, 9), (5, 9)]  # nobody's undecided choice, and no picture that was among the examples
-    assert (right["small"] == 1).all() and (right["average"] == 0.5).all()
+    margins = pd.concat([pd.read_csv(tmp_path / "out" / f"people_{name}.csv", index_col=["row", "person"]) for name in ("small", "average")], axis=1)
+    assert list(margins.index) == [(0, 7), (1, 7), (4, 9), (5, 9)]  # nobody's undecided choice, and no picture that was among the examples
+    assert (margins["small"] > 0).all() and (margins["average"] == 0).all()
+    known = taste_test.about_people(margins)
+    assert (known["people"], known["questions"]) == (2, 4) and known["right"]["small"]["diff"] == 1 and known["gain"]["small"]["diff"] == 0.5
     assert len(taste_test.questions(real_people(), each=1)) == 2
+
+
+def test_two_judges_of_real_people_have_an_equal_say():
+    import pandas as pd
+
+    from scripts.taste_test import about_people
+
+    questions = pd.MultiIndex.from_tuples([(0, "a"), (1, "a"), (2, "b"), (3, "b")], names=["row", "person"])
+    known = about_people(pd.DataFrame({"small": [0.01, 0.03, -0.01, 0.01], "average": [-10.0, 10.0, 30.0, -10.0]}, index=questions))
+    assert [known["right"][name]["diff"] for name in ("small", "average")] == [0.75, 0.5]
+    assert known["with_average"]["small"]["diff"] == 0.75  # the first and the last question end in a tie, although one judge uses far bigger numbers
 
 
 def test_poisoned_files_are_refused(tmp_path):

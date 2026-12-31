@@ -70,6 +70,13 @@ def test_swap_tests_reveal_where_each_judge_looks():
     assert parts["light"] == pytest.approx([0.95, 0.0], abs=0.05) and parts["rest"] == pytest.approx([0.05, 2.0], abs=0.05)
 
 
+def test_a_new_judge_looks_where_the_one_with_the_same_eyes_does():
+    table = PartTable(1, {"lighting": 0.7, "quality": 0.0}, {"lighting": 0.0, "quality": -0.1}).also_for({"taste": "lighting"})
+    split = table.split({"taste": [1.0, 2.0], "quality": [5.0, 6.0]}, {"taste": 10.0, "quality": 1.0})
+    assert split["light"] == pytest.approx([7.0, 14.0]) and split["rest"] == pytest.approx([8.0, 12.0])
+    assert table.total_cost({"taste": 10.0, "quality": 1.0}) == pytest.approx(-0.1)  # what mixing costs it is unknown, so it isn't counted
+
+
 def test_advantage_counts_only_children_worth_their_cost():
     scores = [{"light": [3.0, 0.0], "face": [0.0, 2.0]}]
     weights = {"light": 1.0, "face": 1.0}

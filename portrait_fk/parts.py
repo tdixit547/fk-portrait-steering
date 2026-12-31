@@ -82,6 +82,10 @@ class PartTable:
         rest = _weighted(components, {k: weights[k] * (1 - self.share.get(k, 0.0)) for k in components})
         return {"light": light.tolist(), "rest": rest.tolist()}
 
+    def also_for(self, same_eyes: Dict[str, str]) -> "PartTable":
+        """With more judges, {new: measured one}, that look at the same part of a picture. See TrustTable.also_for."""
+        return PartTable(self.cut, {**self.share, **{new: self.share[old] for new, old in same_eyes.items()}}, self.cost)
+
     def total_cost(self, weights: Dict[str, float]) -> float:
         """What mixing does to the weighted score: 0 or less, because an apparent gain from mixing as such is luck."""
         return min(0.0, sum(weights.get(k, 0.0) * c for k, c in self.cost.items()))

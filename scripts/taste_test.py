@@ -37,7 +37,7 @@ from portrait_fk.faceid import about  # noqa: E402
 from portrait_fk.generate import SteerConfig  # noqa: E402
 from portrait_fk.rewards import personal  # noqa: E402
 from portrait_fk.rewards.lighting import read_light  # noqa: E402
-from portrait_fk.rewards.personal import LearnUserPrefReward, LearnUserPrefScorer, TasteDirection, UserHistory  # noqa: E402
+from portrait_fk.rewards.personal import SAME_EYES, LearnUserPrefReward, LearnUserPrefScorer, TasteDirection, UserHistory  # noqa: E402
 from portrait_fk.tracing import load_trace  # noqa: E402
 from portrait_fk.trust import within_run_sd  # noqa: E402
 
@@ -50,6 +50,7 @@ JUDGES = {
     "laptop": "The small one for a laptop, with a smaller CLIP model",
     "average": "What people like on average (PickScore), knowing nothing about this person",
 }
+WAYS = {"when": "When: weak portraits are dropped along the way", "one_light": "One light: nobody is dropped, all get the best light"}
 NOISE = 3000  # not used by any other test
 
 
@@ -163,13 +164,32 @@ def judge_people(args):
         rows.append({"row": row, "person": question["user_id"]})
         for name, judge_of in judges.items():
             first, second = judge_of(history)(pair, [prompt] * 2)
-            rows[-1][name] = (np.sign(first - second) * (1 if question["label0"] == 1 else -1) + 1) / 2
+            rows[-1][name] = (first - second) * (1 if question["label0"] == 1 else -1)  # above 0: right
         if len(rows) % 50 == 0:
             print(f"{len(rows)} of {len(table)} questions done", flush=True)
     rows = pd.DataFrame(rows).set_index(["row", "person"])
     for name in judges:
         rows[[name]].to_csv(os.path.join(args.out, f"people_{name}.csv"))
-    print(rows.mean())
+    print(is_right(rows).mean())
+
+
+def is_right(margins: pd.DataFrame) -> pd.DataFrame:
+    return (np.sign(margins) + 1) / 2  # no difference = half right
+
+
+def about_people(margins: pd.DataFrame) -> dict:
+    """
+    How often each judge is right about real people: alone, and as one of two judges next to the average taste, the way it is
+    used in steering. For that, each is divided by how much it typically tells two pictures apart. That needs no answers.
+    """
+    margins = margins / np.sqrt((margins**2).mean()).clip(lower=1e-9)
+    by_person = lambda margin: is_right(margin).groupby("person").mean()
+    result = {"people": margins.index.get_level_values("person").nunique(), "questions": len(margins), "right": {name: interval(by_person(margins[name])) for name in margins}}
+    if "average" in margins:
+        both = {name: by_person(margins[name] + margins["average"]) for name in margins if name != "average"}
+        result["with_average"] = {name: interval(right) for name, right in both.items()}
+        result["gain"] = {name: interval(right - by_person(margins["average"])) for name, right in both.items()}
+    return result
 
 
 # ---- steering ------------------------------------------------------------------------------------
@@ -177,8 +197,8 @@ def judge_people(args):
 
 def steer(args):
     """
-    The same people and the same noise, once for each of two users with opposite tastes. Steered with "when", by the three usual
-    judges and the one of this user's taste, which counts as much as likeness and from the first check on.
+    The same people and the same noise, once for each of two users with opposite tastes, in two WAYS. The user's taste joins the three
+    usual judges and counts as much as likeness. How early it is believed, and about which part of the picture: see SAME_EYES.
     """
     from portrait_fk.rewards.composite import build_portrait_reward
 
@@ -189,20 +209,26 @@ def steer(args):
         spread = json.load(f)["taste_spread"]
     world = open_world(plan, args.faces or plan["faces_dir"], args.prompts)
     known = calibrate({face: [load_trace(t) for t in sorted(glob(os.path.join(args.after, "runs", "plain", face, "*", "*", "trace.json")))] for face in world.faces})
-    cfg = replace(SteerConfig.for_steps(plan["time_steps"], num_particles=plan["particles"], **getattr(world.pipe, "size", {})), **METHODS["trust"])
+    base = SteerConfig.for_steps(plan["time_steps"], num_particles=plan["particles"], **getattr(world.pipe, "size", {}))
+    ways = {"when": replace(base, **METHODS["trust"]), "one_light": base.keep_faces()}
     halves = portraits.drop_duplicates("face").set_index("face")["half"]
     tastes = {(user, half): judge_of(eight_pairs(portraits[portraits["half"] != half], user)) for user in OPPOSITES[0] for half in (0, 1)}
     rows = []
     pairs = [(face, p) for face in world.faces for p in range(len(world.prompts))] if args.pairs is None else example_pairs(world.faces, world.prompts)[:args.pairs]
     for face, p in pairs:
         weights = with_taste(known[face].weights(IMPORTANCE), known[face].trust.scale, spread)
-        for user in OPPOSITES[0]:
+        trust, parts = known[face].trust.also_for(SAME_EYES), known[face].parts(IMPORTANCE).also_for(SAME_EYES)
+        for way, user in ((way, user) for way in ways for user in OPPOSITES[0]):
             reward = build_portrait_reward(reference_face=world.target_picture(face, p), light=world.prompts[p]["light"], quality=world.steering_quality,
-                                           include_personal=tastes[user, halves[face]], weights={**weights, "diversity": 0})
-            made = make_run(world, (user.replace(" ", "_"), face, p, NOISE), cfg, reward, args.out, known[face].trust)
-            rows += [{**row, "user": user, "select": sum(w * row[f"steer_{k}"] for k, w in weights.items())} for row in made]
+                                           include_personal=tastes[user, halves[face]].judges(), weights={**weights, "diversity": 0})
+            made = make_run(world, (name_of(way, user), face, p, NOISE), ways[way], reward, args.out, trust, parts if way == "one_light" else None)
+            rows += [{**row, "way": way, "user": user, "select": sum(w * row[f"steer_{k}"] for k, w in weights.items())} for row in made]
         print(f"{face}, look {p}: done", flush=True)
     pd.DataFrame(rows).to_csv(os.path.join(args.out, "steered.csv"), index=False)
+
+
+def name_of(way: str, user: str) -> str:
+    return f"{way}_{user}".replace(" ", "_")
 
 
 def follows_taste(delivered: pd.DataFrame, main: Results, unit: float) -> dict:
@@ -225,10 +251,11 @@ def steering(args, main: Results, portraits: pd.DataFrame, spread: float) -> dic
         total = pd.Series(0.0, index=plain.index)
         for face, known in main.calibration.items():
             rows, w = plain["face"] == face, with_taste(main.weights[face], known.trust.scale, spread)
-            total[rows] = w["personal"] * plain[user] + sum(w[k] * plain[f"steer_{k}"] for k in main.weights[face])
+            total[rows] = w["taste_light"] * plain[user] + sum(w[k] * plain[f"steer_{k}"] for k in main.weights[face])
         chosen.append(plain.loc[total.groupby(plain["run_id"]).idxmax()].assign(user=user))
     unit = within_run_sd([group.to_numpy() for _, group in portraits.groupby("run_id")["warmth"]])
-    return {"unit": unit, "steered": follows_taste(best, main, unit), "choosing": follows_taste(pd.concat(chosen, ignore_index=True), main, unit)}
+    ways = {way: follows_taste(best[best["way"] == way], main, unit) for way in WAYS if way in set(best["way"])}
+    return {"unit": unit, "choosing": follows_taste(pd.concat(chosen, ignore_index=True), main, unit), **ways}
 
 
 def taste_sheets(args, portraits: pd.DataFrame) -> None:
@@ -237,10 +264,11 @@ def taste_sheets(args, portraits: pd.DataFrame) -> None:
     best = best.loc[best.groupby("run_id")["select"].idxmax()].set_index("run_id")["slot"]
     with open(os.path.join(args.portraits, "plan.json")) as f:
         plan = json.load(f)
-    examples = [(face, p) for face, p in example_pairs(plan["faces"], plan["prompts"]) if run_id("warm_light", face, p, NOISE) in best]
-    runs = [[run_id(user.replace(" ", "_"), face, p, NOISE) for face, p in examples] for user in OPPOSITES[0]]
+    rows = [(way, user) for way in WAYS for user in OPPOSITES[0]]
+    examples = [(face, p) for face, p in example_pairs(plan["faces"], plan["prompts"]) if all(run_id(name_of(*row), face, p, NOISE) in best for row in rows)]
+    runs = [[run_id(name_of(*row), face, p, NOISE) for face, p in examples] for row in rows]
     files = [[os.path.join(args.out, "runs", run, "final", f"{int(best[run]):02d}.png") for run in row] for row in runs]
-    picture_grid(os.path.join(args.out, "taste.jpg"), files, [plan["prompts"][p]["name"] for _, p in examples], [f"likes {user}" for user in OPPOSITES[0]])
+    picture_grid(os.path.join(args.out, "taste.jpg"), files, [plan["prompts"][p]["name"] for _, p in examples], [f"{user}\n({way.replace('_', ' ')})" for way, user in rows])
     shown, files = eight_pairs(portraits[portraits["half"] == 1], OPPOSITES[0][0]), []
     for name, pictures in (("liked", shown.liked), ("disliked", shown.disliked)):
         os.makedirs(os.path.join(args.out, name), exist_ok=True)
@@ -266,21 +294,18 @@ def score(args):
     lines += ["\nEach taste is counted together with its opposite, so a judge that only follows a taste of its own gets 50%. 95% intervals over the pairs of face and look. "
               "The light meter reads exactly what these users care about. So for the small judge the question was only whether 8 pairs are enough to find out what that is."]
 
-    choices = [pd.read_csv(found(f"people_{name}.csv"), index_col=["row", "person"]) for name in JUDGES if os.path.exists(found(f"people_{name}.csv"))]
-    if choices:
-        choices = pd.concat(choices, axis=1, join="inner")
-        by_person = choices.groupby("person").mean()
-        num["people"] = {"people": len(by_person), "questions": len(choices), "right": {name: interval(by_person[name]) for name in choices}}
+    margins = [pd.read_csv(found(f"people_{name}.csv"), index_col=["row", "person"]) for name in JUDGES if os.path.exists(found(f"people_{name}.csv"))]
+    if margins:
+        num["people"] = known = about_people(pd.concat(margins, axis=1, join="inner"))
         lines += ["\n## Real people\n",
-                  f"{len(by_person)} people who chose between pictures on the website Pick-a-Pic. The judge saw 8 pairs with the choice of a person, and had to guess what the same person "
-                  f"chose in another pair ({len(choices)} questions). The pictures show anything, not only portraits. Only questions with two pictures that aren't among the examples.\n",
-                  "| Judge | Right | Better than knowing nothing about the person |", "|---|---|---|"]
-        for name, c in num["people"]["right"].items():
-            better = interval(by_person[name] - by_person["average"]) if "average" in by_person and name != "average" else None
-            if better:
-                num["people"].setdefault("better_than_average_taste", {})[name] = better
-            lines.append(f"| {JUDGES[name]} | {percent(c)} | " + (f"{better['diff']:+.0%} ({better['low']:+.0%} to {better['high']:+.0%})" if better else "") + " |")
-        lines += ["\n95% intervals over the people."]
+                  f"{known['people']} people who chose between pictures on the website Pick-a-Pic. The judge saw 8 pairs with the choice of a person, and had to guess what the same person "
+                  f"chose in another pair ({known['questions']} questions). The pictures show anything, not only portraits. Only questions with two pictures that aren't among the examples.\n",
+                  "| Judge | Right | Right together with the average taste | Gain from knowing the person |", "|---|---|---|---|"]
+        for name, c in known["right"].items():
+            together = known.get("with_average", {}).get(name)
+            gain = known["gain"][name] if together else None
+            lines.append(f"| {JUDGES[name]} | {percent(c)} | " + (f"{percent(together)} | {gain['diff']:+.1%} ({gain['low']:+.1%} to {gain['high']:+.1%})" if together else " | ") + " |")
+        lines += ["\n95% intervals over the people. PickScore was trained on choices from the same website, so it may know some of these pictures already."]
 
     if os.path.exists(found("steered.csv")):
         num["steering"] = steering(args, main, portraits, num["portraits"][args.judge]["taste_spread"])
@@ -290,9 +315,9 @@ def score(args):
                   "8 pairs. Their taste joins the three usual judges and counts as much as likeness.\n",
                   "| | How much warmer the first user's portraits are | " + " | ".join(f"{NAMES[k]} of the portraits" for k in main.marks) + " |",
                   "|---|---|" + "---|" * len(main.marks)]
+        titles = {"choosing": f"Choosing from {main.plan['particles']} plain portraits", **WAYS}
         lines += [f"| {title} | **{fmt(result['warmer'])}** | " + " | ".join(fmt(result["marks"][k]) for k in main.marks) + " |"
-                  for title, result in ((f"Choosing from {main.plan['particles']} plain portraits", num["steering"]["choosing"]),
-                                        (f"Steering {main.plan['particles']} portraits", num["steering"]["steered"]))]
+                  for title, result in ((title, num["steering"][way]) for way, title in titles.items() if way in num["steering"])]
         lines += [f"\nIn standard deviations between plain portraits (for warmth, 1 is {unit:.1f} units of b*). The marks compare with an average plain portrait of the same face and look."]
         taste_sheets(args, portraits)
         lines += ["\n![for two users](taste.jpg)\n\nNot hand-picked: one look per face in a fixed order. What the judge was shown by the user who likes warm light:\n\n![eight pairs](eight_pairs.jpg)"]

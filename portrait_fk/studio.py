@@ -22,6 +22,7 @@ import os
 from portrait_fk.eval.experiment import METHODS, with_taste
 from portrait_fk.generate import SteerConfig, steer
 from portrait_fk.parts import PartTable
+from portrait_fk.rewards.personal import SAME_EYES
 from portrait_fk.trust import TrustTable
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,13 +42,13 @@ def latents_of(picture, pipe):
 
 
 def personal_taste(args, known: dict):
-    """The judge of the user's own taste, and the reward weights with it."""
+    """The judges of the user's own taste, and the reward weights with them."""
     from portrait_fk import rewards
     from portrait_fk.rewards.personal import TasteDirection, UserHistory, light_in_words
 
     history = UserHistory.from_folders(args.likes, args.dislikes)
     print(f"Your taste in light, from {len(history.liked)} pairs: {', '.join(light_in_words(history)) or 'nothing that the pairs agree on'}")
-    return TasteDirection(history, rewards.get(known["quality"])), with_taste(known["weights"], known["trust"]["scale"], known["taste_spread"])
+    return TasteDirection(history, rewards.get(known["quality"])).judges(), with_taste(known["weights"], known["trust"]["scale"], known["taste_spread"])
 
 
 def main(argv=None) -> str:
@@ -99,8 +100,10 @@ def main(argv=None) -> str:
     taste, weights = personal_taste(args, known) if args.likes else (None, known["weights"])
     reward = build_portrait_reward(reference_face=face, light=light, quality=known["quality"], include_personal=taste, weights={**weights, "diversity": 0})
     cfg = SteerConfig.for_steps(known["time_steps"], num_particles=4, **METHODS["two_parents"], **getattr(pipe, "size", {}))
-    images, tracer = steer(pipe, prompt, reward, cfg, seed=args.seed, trust=TrustTable.from_dict(known["trust"]),
-                           parts=PartTable(**known["parts"]), given_light=latents_of(light, pipe) if args.light_from else None,
+    trust, parts = TrustTable.from_dict(known["trust"]), PartTable(**known["parts"])
+    if taste:
+        trust, parts = trust.also_for(SAME_EYES), parts.also_for(SAME_EYES)
+    images, tracer = steer(pipe, prompt, reward, cfg, seed=args.seed, trust=trust, parts=parts, given_light=latents_of(light, pipe) if args.light_from else None,
                            ip_adapter_image_embeds=faceid_embeds(face, pipe), out_dir=out)
     scores = [final["scores"] for final in tracer.meta["final"]]
     best = max(range(len(images)), key=lambda i: scores[i]["reward"])

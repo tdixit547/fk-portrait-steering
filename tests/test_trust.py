@@ -49,6 +49,16 @@ def test_untrusted_judge_loses_its_vote(runs):
         table.predict(11, early)
 
 
+def test_a_new_judge_is_believed_like_the_one_with_the_same_eyes(runs):
+    trust = fit_trust(runs)
+    old, new = list(trust.steps[min(trust.steps)])[0], "somebody's taste"
+    early = {old: [0.0, 1.0, 3.0], new: [0.0, 1.0, 3.0]}
+    for step in trust.steps:
+        predicted = trust.also_for({new: old}).predict(step, early)
+        assert np.diff(predicted[new]) == pytest.approx(np.diff(predicted[old]))
+    assert new not in trust.steps[step]  # the measured table stays as it is
+
+
 def test_trust_refuses_steered_runs(runs):
     bad = {**runs[0], "steps": [{**runs[0]["steps"][0], "resampled": True}]}
     with pytest.raises(ValueError):

@@ -44,6 +44,7 @@ def build_portrait_reward(
     """
     Assemble the portrait reward from whichever inputs are given. `light` is a dict of light
     readings to aim for, or a photo whose light should be matched (see lighting.py).
+    `include_personal` is a judge of one person's taste, or several under their names (see personal.py).
 
     The terms are on very different scales. The default weights are guesses that put each term's
     typical spread between about 0.25 and 0.6, good enough for a demo (use lambda around 5).
@@ -67,7 +68,7 @@ def build_portrait_reward(
 
         terms["quality"] = get(quality)
     if include_personal is not None:
-        terms["personal"] = include_personal
+        terms.update(include_personal if isinstance(include_personal, dict) else {"personal": include_personal})
 
     default = {"identity": 10.0, "lighting": 1.0, "vibe": 5.0, "quality": 50.0, "personal": 1.0, "diversity": 10.0}
     weights = {**default, **(weights or {})}

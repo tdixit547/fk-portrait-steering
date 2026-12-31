@@ -26,12 +26,15 @@ import copy
 import io
 import os
 from dataclasses import dataclass, field
-from typing import List, Optional, Sequence
+from typing import Callable, Dict, List, Optional, Sequence
 
 import torch
 
 from .lighting import UNITS, read_light
 
+# In steering, the small judge counts as two, one for each pair of eyes. Nobody measured when and where these two can see,
+# but each looks with the same eyes as a judge that was measured. So it is believed as early as that one, about the same part.
+SAME_EYES = {"taste_light": "lighting", "taste_rest": "quality"}
 WORDS = {"brightness": ("bright", "dark"), "contrast": ("strong contrast", "soft contrast"), "warmth": ("warm", "cold"),
          "tint": ("pinkish", "greenish"), "colour": ("colourful", "pale")}
 CONTEXT_SIZE = 512  # eval.py resizes every image to 512x512 before processing
@@ -352,14 +355,18 @@ class TasteDirection:
             from . import get
 
             see = get("PickScore")
-        self.eyes = [see.images] + ([light_readings] if light_meter else [])
-        self.directions = []
-        for look in self.eyes:
+        self.eyes = {"taste_rest": see.images, **({"taste_light": light_readings} if light_meter else {})}
+        self.directions = {}
+        for name, look in self.eyes.items():
             steps = look(history.liked).float() - look(history.disliked).float()
-            self.directions.append(steps.mean(0) / steps.pow(2).sum(1).mean().clamp(min=1e-9))
+            self.directions[name] = steps.mean(0) / steps.pow(2).sum(1).mean().clamp(min=1e-9)
+
+    def judges(self) -> Dict[str, Callable]:
+        """For steering: one judge for each pair of eyes, see SAME_EYES. Their sum is the taste."""
+        return {name: lambda images, prompts=None, name=name: (self.eyes[name](images).float() @ self.directions[name]).tolist() for name in self.eyes}
 
     def __call__(self, images, prompts=None) -> List[float]:
-        return sum((look(images).float() @ direction).cpu() for look, direction in zip(self.eyes, self.directions)).tolist()
+        return [sum(parts) for parts in zip(*(judge(images) for judge in self.judges().values()))]
 
 
 def light_readings(images) -> torch.Tensor:

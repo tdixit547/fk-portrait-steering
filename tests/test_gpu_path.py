@@ -160,11 +160,13 @@ def what_came_after(out, tmp, pipe, capsys):
     taste = Namespace(portraits=args.out, after=out, out=str(tmp / "taste"), judge="small", faces=None, prompts=args.prompts, pairs=2)
     taste_test.judge_portraits(Namespace(**{**vars(taste), "judge": ["small", "clip"]}))
     taste_test.steer(taste)
+    for name, margins in (("small", "0,5,0.2\n1,5,-0.1\n2,8,0.4"), ("average", "0,5,3.0\n1,5,2.0\n2,8,-9.0")):
+        (tmp / "taste" / f"people_{name}.csv").write_text(f"row,person,{name}\n{margins}\n")
     num = taste_test.score(taste)
-    assert set(num["portraits"]) == {"small", "clip"} and "people" not in num
+    assert set(num["portraits"]) == {"small", "clip"} and num["people"]["questions"] == 3 and set(num["people"]["gain"]) == {"small"}
     found = num["portraits"]["small"]
     assert found["runs"] == 4 and all(0 <= right <= 1 for right in found["right"].values()) and found["taste_spread"] > 0
-    assert num["steering"]["steered"]["warmer"]["pairs"] == num["steering"]["choosing"]["warmer"]["pairs"] == 2
+    assert all(num["steering"][way]["warmer"]["pairs"] == 2 for way in ("choosing", "when", "one_light"))
     assert "Portraits for two users with opposite tastes" in capsys.readouterr().out
     assert len(os.listdir(tmp / "taste" / "liked")) == len(os.listdir(tmp / "taste" / "disliked")) == 2
 
@@ -175,7 +177,9 @@ def what_came_after(out, tmp, pipe, capsys):
     options = [photo, "--calibration", str(tmp / "known.json"), "--out", str(tmp / "mine")]
     made = studio.main([*options, "--likes", str(tmp / "taste" / "liked"), "--dislikes", str(tmp / "taste" / "disliked")])
     trace = json.load(open(os.path.join(made, "trace.json")))
-    assert set(trace["steps"][0]["candidates"][0]["components"]) == {"identity", "lighting", "quality", "personal"}
+    assert set(trace["steps"][0]["candidates"][0]["components"]) == {"identity", "lighting", "quality", "taste_light", "taste_rest"}
+    shares, trust = trace["meta"]["parts"]["share"], trace["steps"][0]["trust"]  # what was measured for the judge with the same eyes
+    assert (shares["taste_light"], trust["taste_rest"]) == (shares["lighting"], trust["quality"])
     said = capsys.readouterr().out
     assert "Your taste in light, from 2 pairs" in said and f"choose the folder {made}" in said  # the viewer's address works only inside the project
     with pytest.raises(SystemExit):

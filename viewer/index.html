@@ -93,7 +93,7 @@ let lastTrace = null;
 document.getElementById('fit').addEventListener('change', () => lastTrace && render(lastTrace));
 addEventListener('resize', () => lastTrace && render(lastTrace));
 const NODE = 88, GAP_X = 70, GAP_Y = 14;
-const JUDGE = { identity: "likeness", lighting: "lighting" };  // shown under these names
+const JUDGE = { identity: "likeness", lighting: "lighting", taste_light: "taste: light", taste_rest: "taste: rest" };  // shown under these names
 let files = null;  // Map of relative path -> object URL when loaded from a folder
 let base = "";
 

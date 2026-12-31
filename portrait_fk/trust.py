@@ -44,6 +44,14 @@ class TrustTable:
     def corr(self, step: int) -> Dict[str, float]:
         return {judge: fit["corr"] for judge, fit in self.steps.get(step, {}).items()}
 
+    def also_for(self, same_eyes: Dict[str, str]) -> "TrustTable":
+        """
+        With more judges, {new: measured one}: nobody measured the new one, but it sees with the same eyes as the other.
+        Its intercept is unknown and left out, because only differences between the portraits of one run count.
+        """
+        steps = {step: {**fits, **{new: {**fits[old], "intercept": 0.0} for new, old in same_eyes.items()}} for step, fits in self.steps.items()}
+        return TrustTable(steps, self.scale)
+
     @classmethod
     def from_dict(cls, d: dict) -> "TrustTable":
         """From what was once saved as JSON, which turns the step numbers into text."""
