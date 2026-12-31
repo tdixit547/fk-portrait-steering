@@ -176,6 +176,8 @@ def what_came_after(out, tmp, pipe, capsys):
     made = studio.main([*options, "--likes", str(tmp / "taste" / "liked"), "--dislikes", str(tmp / "taste" / "disliked")])
     trace = json.load(open(os.path.join(made, "trace.json")))
     assert set(trace["steps"][0]["candidates"][0]["components"]) == {"identity", "lighting", "quality", "personal"}
+    said = capsys.readouterr().out
+    assert "Your taste in light, from 2 pairs" in said and f"choose the folder {made}" in said  # the viewer's address works only inside the project
     with pytest.raises(SystemExit):
         studio.main([*options, "--likes", str(tmp / "taste" / "liked")])
 

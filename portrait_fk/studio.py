@@ -107,7 +107,9 @@ def main(argv=None) -> str:
     images[best].save(os.path.join(out, "best.png"))
     print(f"{out}/best.png: likeness {scores[best]['reward/identity']:.2f} (1 = the same photo), "
           f"light {scores[best]['reward/lighting']:.2f} (0 = on target)")
-    print(f"Family tree: python -m http.server, then open http://localhost:8000/viewer/?run=../{out.replace(os.sep, '/')}")
+    place = os.path.abspath(out)
+    print("Family tree: " + (f"python -m http.server, then open http://localhost:8000/viewer/?run=..{place[len(_ROOT):].replace(os.sep, '/')}"
+                             if place.startswith(_ROOT + os.sep) else f"open viewer/index.html and choose the folder {place}"))
     return out
 
 
