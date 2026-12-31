@@ -102,6 +102,7 @@ TABLE_PARTS = {
     "builtins": ("slice", "bytearray"),
     "__builtin__": ("slice", "bytearray"),
     "_codecs": ("encode",),
+    "functools": ("partial",),  # can only call what is in this list
     "numpy": ("ndarray", "dtype"),
     "numpy.core.multiarray": ("_reconstruct", "scalar"),
     "numpy._core.multiarray": ("_reconstruct", "scalar"),

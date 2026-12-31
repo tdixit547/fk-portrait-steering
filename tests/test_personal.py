@@ -191,6 +191,7 @@ def test_choices_of_real_people(tmp_path, monkeypatch):
 
 def test_poisoned_files_are_refused(tmp_path):
     """Loading a file from the internet must not run code that somebody hid in it."""
+    import functools
     import os
     import pickle
 
@@ -201,9 +202,10 @@ def test_poisoned_files_are_refused(tmp_path):
     torch.save(Poison(), tmp_path / "prompt_pool.pt")
     with pytest.raises(pickle.UnpicklingError):
         load_preference_tokens(str(tmp_path / "prompt_pool.pt"))
-    (tmp_path / "bench.pkl").write_bytes(pickle.dumps(Poison()))
-    with pytest.raises(pickle.UnpicklingError, match="not part of a table"):
-        read_table(str(tmp_path / "bench.pkl"))
+    for poison in (Poison(), functools.partial(os.mkdir, str(tmp_path / "ran"))):
+        (tmp_path / "bench.pkl").write_bytes(pickle.dumps(poison))
+        with pytest.raises(pickle.UnpicklingError, match="mkdir is not part of a table"):
+            read_table(str(tmp_path / "bench.pkl"))
     assert not (tmp_path / "ran").exists()
 
 
