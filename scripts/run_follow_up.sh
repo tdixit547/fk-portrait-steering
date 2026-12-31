@@ -4,8 +4,8 @@
 #   bash scripts/run_follow_up.sh light MAIN OUT     four faces in one light; can a judge learn somebody's taste; the portrait tool
 #   bash scripts/run_follow_up.sh extras MAIN OUT    the diversity penalty, and steering without FaceID
 #
-# MAIN is the folder of the finished main experiment, or its unpacked zip. It is only read. Run it again after an interruption,
-# it continues. QUICK=1 tries every part with a few images.
+# MAIN is the folder of the finished main experiment, or its unpacked zip. It is only read. Run it again after an interruption:
+# it continues where it stopped, only the taste test starts over. QUICK=1 tries every part with a few images.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PART="$1"; MAIN="$2"; OUT="$3"; QUICK="${QUICK:-0}"
