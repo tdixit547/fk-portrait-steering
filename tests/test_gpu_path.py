@@ -175,7 +175,7 @@ def what_came_after(out, tmp, pipe, capsys):
     options = [photo, "--calibration", str(tmp / "known.json"), "--out", str(tmp / "mine")]
     made = studio.main([*options, "--likes", str(tmp / "taste" / "liked"), "--dislikes", str(tmp / "taste" / "disliked")])
     trace = json.load(open(os.path.join(made, "trace.json")))
-    assert set(trace["steps"][0]["candidates"][0]["components"]) == {"identity", "lighting", "personal"}  # no judge of average taste
+    assert set(trace["steps"][0]["candidates"][0]["components"]) == {"identity", "lighting", "quality", "personal"}
     with pytest.raises(SystemExit):
         studio.main([*options, "--likes", str(tmp / "taste" / "liked")])
 

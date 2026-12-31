@@ -42,6 +42,7 @@ from portrait_fk.trust import TrustTable, balanced_weights, fit_trust
 # How much each quality matters, per standard deviation of its judge's scores. A choice, not a tuned value.
 IMPORTANCE = {"identity": 1.0, "lighting": 0.5, "quality": 0.5}
 DIVERSITY = 0.3
+TASTE = 1.0  # one person's own taste, if there is a judge for it (rewards/personal.py)
 # The paper uses lambda=10 on ImageReward. Its SD1.5 table (one sample 0.187, best of 4 0.737) implies a
 # spread of about 0.53 between images of one prompt, so its strength is about 5 per standard deviation.
 PAPER_STRENGTH = 5.0
@@ -161,6 +162,12 @@ def calibrate(plain: Dict[str, List[dict]]) -> Dict[str, Calibration]:
     need_two_faces(plain)
     others = {face: [t for f, traces in plain.items() if f != face for t in traces] for face in plain}
     return {face: Calibration(traces, fit_trust(traces)) for face, traces in others.items()}
+
+
+def with_taste(weights: Dict[str, float], scale: Dict[str, float], spread: float) -> Dict[str, float]:
+    """The usual reward weights, plus one for a judge of taste whose scores typically differ by `spread` between plain portraits."""
+    one = weights["identity"] * scale["identity"] / IMPORTANCE["identity"]  # what an importance of 1 is worth
+    return {**weights, "personal": TASTE * one / spread}
 
 
 def watched(base: SteerConfig) -> SteerConfig:

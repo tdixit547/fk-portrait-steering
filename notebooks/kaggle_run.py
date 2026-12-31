@@ -28,7 +28,7 @@ def do(command, log=None):
     """Run a command, tell how it went, and go on in any case."""
     print(f"\n[{(time.time() - started) / 60:.0f} min] {command}", flush=True)
     if log:
-        command = f"set -o pipefail; ({command}) 2>&1 | tee {KEEP}/{log} | grep -v '%|' | tail -n 400"
+        command = f"set -o pipefail; ({command}) 2>&1 | tee {KEEP}/{log} | grep --line-buffered -v -E '%\\||cudnn|CUDNN|engineId|newResults|^$'"
     code = subprocess.run(["bash", "-c", command]).returncode
     print(f"[{(time.time() - started) / 60:.0f} min] exit {code}", flush=True)
     return code

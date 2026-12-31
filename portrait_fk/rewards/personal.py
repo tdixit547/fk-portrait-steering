@@ -34,7 +34,6 @@ from .lighting import UNITS, read_light
 
 WORDS = {"brightness": ("bright", "dark"), "contrast": ("strong contrast", "soft contrast"), "warmth": ("warm", "cold"),
          "tint": ("pinkish", "greenish"), "colour": ("colourful", "pale")}
-TASTE = 1.0  # a personal taste counts as much as likeness, see IMPORTANCE in eval/experiment.py
 CONTEXT_SIZE = 512  # eval.py resizes every image to 512x512 before processing
 PLUS_ID, MINUS_ID = 648, 387  # "+" / "-" token ids hard-coded in eval.py
 
@@ -345,7 +344,7 @@ class TasteDirection:
 
     It looks with two pairs of eyes: a CLIP model for whatever is in the picture, and the light meter, because CLIP hardly
     sees light. Each is measured in units of how much this user's pairs differ in it. So both count, and where the pairs
-    agree with each other counts more. `see` is any CLIP model with .images, by default PickScore's, which is loaded anyway.
+    agree with each other counts more. `see` is any judge or model with .images, by default PickScore, which is loaded anyway.
     """
 
     def __init__(self, history: UserHistory, see=None, light_meter: bool = True):

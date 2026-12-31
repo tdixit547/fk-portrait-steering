@@ -11,6 +11,8 @@ cd "$(dirname "$0")/.."
 PART="$1"; MAIN="$2"; OUT="$3"; QUICK="${QUICK:-0}"
 bash scripts/setup_vendor.sh
 mkdir -p "$OUT"
+# Download the face models before both cards need them: insightface doesn't notice that another program is still unpacking them.
+python -c "from portrait_fk.rewards.identity import FaceAnalyzer, FaceNetAnalyzer; FaceAnalyzer(), FaceNetAnalyzer()"
 FAILED=0
 try() { "$@" || { echo "This has stopped with an error: $*"; FAILED=1; }; }  # for what the other steps don't need
 

@@ -31,13 +31,13 @@ from PIL import Image
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
-from portrait_fk.eval.experiment import IMPORTANCE, METHODS, calibrate, example_pairs, make_run, open_world, run_id  # noqa: E402
+from portrait_fk.eval.experiment import IMPORTANCE, METHODS, calibrate, example_pairs, make_run, open_world, run_id, with_taste  # noqa: E402
 from portrait_fk.eval.report import NAMES, PAIR, Results, fmt, interval, picture_grid  # noqa: E402
 from portrait_fk.faceid import about  # noqa: E402
 from portrait_fk.generate import SteerConfig  # noqa: E402
 from portrait_fk.rewards import personal  # noqa: E402
 from portrait_fk.rewards.lighting import read_light  # noqa: E402
-from portrait_fk.rewards.personal import TASTE, LearnUserPrefReward, LearnUserPrefScorer, TasteDirection, UserHistory  # noqa: E402
+from portrait_fk.rewards.personal import LearnUserPrefReward, LearnUserPrefScorer, TasteDirection, UserHistory  # noqa: E402
 from portrait_fk.tracing import load_trace  # noqa: E402
 from portrait_fk.trust import within_run_sd  # noqa: E402
 
@@ -177,8 +177,8 @@ def judge_people(args):
 
 def steer(args):
     """
-    The same people and the same noise, once for each of two users with opposite tastes. Steered with "when": likeness and light
-    count once they can be seen. The user's taste takes the place of the average taste (the quality judge) and counts as much as likeness.
+    The same people and the same noise, once for each of two users with opposite tastes. Steered with "when", by the three usual
+    judges and the one of this user's taste, which counts as much as likeness and from the first check on.
     """
     from portrait_fk.rewards.composite import build_portrait_reward
 
@@ -195,19 +195,14 @@ def steer(args):
     rows = []
     pairs = [(face, p) for face in world.faces for p in range(len(world.prompts))] if args.pairs is None else example_pairs(world.faces, world.prompts)[:args.pairs]
     for face, p in pairs:
-        weights = taste_weights(known[face].trust.scale, spread)
+        weights = with_taste(known[face].weights(IMPORTANCE), known[face].trust.scale, spread)
         for user in OPPOSITES[0]:
-            reward = build_portrait_reward(reference_face=world.target_picture(face, p), light=world.prompts[p]["light"], quality=None,
+            reward = build_portrait_reward(reference_face=world.target_picture(face, p), light=world.prompts[p]["light"], quality=world.steering_quality,
                                            include_personal=tastes[user, halves[face]], weights={**weights, "diversity": 0})
             made = make_run(world, (user.replace(" ", "_"), face, p, NOISE), cfg, reward, args.out, known[face].trust)
             rows += [{**row, "user": user, "select": sum(w * row[f"steer_{k}"] for k, w in weights.items())} for row in made]
         print(f"{face}, look {p}: done", flush=True)
     pd.DataFrame(rows).to_csv(os.path.join(args.out, "steered.csv"), index=False)
-
-
-def taste_weights(scale: dict, spread: float) -> dict:
-    """Every judge is divided by its typical spread between plain portraits."""
-    return {"identity": IMPORTANCE["identity"] / scale["identity"], "lighting": IMPORTANCE["lighting"] / scale["lighting"], "personal": TASTE / spread}
 
 
 def follows_taste(delivered: pd.DataFrame, main: Results, unit: float) -> dict:
@@ -229,8 +224,8 @@ def steering(args, main: Results, portraits: pd.DataFrame, spread: float) -> dic
     for user in OPPOSITES[0]:
         total = pd.Series(0.0, index=plain.index)
         for face, known in main.calibration.items():
-            rows, w = plain["face"] == face, taste_weights(known.trust.scale, spread)
-            total[rows] = w["identity"] * plain["steer_identity"] + w["lighting"] * plain["steer_lighting"] + w["personal"] * plain[user]
+            rows, w = plain["face"] == face, with_taste(main.weights[face], known.trust.scale, spread)
+            total[rows] = w["personal"] * plain[user] + sum(w[k] * plain[f"steer_{k}"] for k in main.weights[face])
         chosen.append(plain.loc[total.groupby(plain["run_id"]).idxmax()].assign(user=user))
     unit = within_run_sd([group.to_numpy() for _, group in portraits.groupby("run_id")["warmth"]])
     return {"unit": unit, "steered": follows_taste(best, main, unit), "choosing": follows_taste(pd.concat(chosen, ignore_index=True), main, unit)}
@@ -292,7 +287,7 @@ def score(args):
         unit = num["steering"]["unit"]
         lines += ["\n## Portraits for two users with opposite tastes\n",
                   f"The same people and the same noise, for the user who likes warm light and for the one who likes cold light. The {args.judge} judge knows them from their "
-                  "8 pairs. Their taste counts as much as likeness, and takes the place of the judge of average taste.\n",
+                  "8 pairs. Their taste joins the three usual judges and counts as much as likeness.\n",
                   "| | How much warmer the first user's portraits are | " + " | ".join(f"{NAMES[k]} of the portraits" for k in main.marks) + " |",
                   "|---|---|" + "---|" * len(main.marks)]
         lines += [f"| {title} | **{fmt(result['warmer'])}** | " + " | ".join(fmt(result["marks"][k]) for k in main.marks) + " |"

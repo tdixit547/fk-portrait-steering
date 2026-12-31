@@ -54,6 +54,7 @@ class AestheticScore:
         from portrait_fk.rewards.vibe import ClipEncoder
 
         self.encoder = ClipEncoder("openai/clip-vit-base-patch16")
+        self.images = self.encoder.images
         head = torch.hub.load_state_dict_from_url(self.URL, map_location="cpu", weights_only=True)
         self.weight, self.bias = head["weight"][0].float(), head["bias"].float()
 
