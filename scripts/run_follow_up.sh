@@ -15,8 +15,8 @@ FAILED=0
 try() { "$@" || { echo "This has stopped with an error: $*"; FAILED=1; }; }  # for what the other steps don't need
 
 light() {
-  if [ "$QUICK" = 1 ]; then FEW="--pairs 2"; REPEATS_0="0"; REPEATS_1="1"; PEOPLE="--people 5"
-  else FEW=""; REPEATS_0="0 1 2 3"; REPEATS_1="4 5 6 7"; PEOPLE="--people 500"; fi
+  if [ "$QUICK" = 1 ]; then FEW="--pairs 2"; REPEATS_0="0"; REPEATS_1="1"; PEOPLE="--each 1"
+  else FEW=""; REPEATS_0="0 1 2 3"; REPEATS_1="4 5 6 7"; PEOPLE=""; fi
 
   if [ ! -f "$OUT/four_faces/images.csv" ]; then
     half() { CUDA_VISIBLE_DEVICES=$1 python scripts/four_faces.py make "$MAIN" --faces "$MAIN/faces" --out "$OUT/half_$1" $FEW --repeats $2; }

@@ -5,7 +5,7 @@ Can a judge learn somebody's taste from 8 pairs of pictures (this one I like, th
 one the brighter, one the darker. After 8 pairs, the judge sees portraits of other people. How often does it prefer the one
 that this user would have preferred? Guessing is right half of the time. Each taste is tested together with its opposite, on
 the same pictures: a judge that only follows a taste of its own is right for one of the two and wrong for the other.
-`people`: the same question with real people and whatever they liked in Pick-a-Pic, a website where they chose between pictures.
+`people`: the same with real people, and what they chose on Pick-a-Pic, a website that shows two pictures at a time.
 `steer`: the same portraits, made for two users with opposite tastes. Do they get what they like?
 
     python scripts/taste_test.py portraits runs/four_faces --judge small clip    # or large: see JUDGES
@@ -140,23 +140,33 @@ def hits(portraits: pd.DataFrame, scores: pd.DataFrame) -> pd.DataFrame:
 # ---- real people ---------------------------------------------------------------------------------
 
 
+def questions(table: pd.DataFrame, each: int) -> pd.DataFrame:
+    """
+    A fixed draw of up to `each` questions per person. Only those with two pictures that this person hasn't judged in the 8
+    pairs: Pick-a-Pic keeps showing the picture that was chosen last, so many questions of the test set contain an example.
+    """
+    shown = [{*row["reference_list"][:8], *row["reference_list_bad"][:8]} for _, row in table.iterrows()]
+    new = np.array([first not in seen and second not in seen for first, second, seen in zip(table["image0"], table["image1"], shown)])
+    print(f"{len(table)} questions about {table['user_id'].nunique()} people; both pictures are new in {sum(new)}", flush=True)
+    table = table[new & table["label0"].isin([0, 1])]
+    return table.sample(frac=1, random_state=0).groupby("user_id").head(each).sort_index()
+
+
 def judge_people(args):
-    """The test set of the large judge's authors: from 8 choices of a person, guess the ninth."""
-    table = personal.load_benchmark()
-    print(f"{len(table)} rows: {', '.join(map(str, table.columns))}", flush=True)
-    table = table[table["label0"].isin([0, 1])].iloc[: args.people]
+    """The test set of the large judge's authors: from 8 choices of a person, guess another one."""
     os.makedirs(args.out, exist_ok=True)
+    table = questions(personal.load_benchmark(), args.each)
     judges, rows = {name: judge_of_taste(name) for name in args.judge}, []
-    for row, person in table.iterrows():
-        history, prompt = UserHistory.from_benchmark(person), str(person["prompt"])
-        pair = [personal.open_picture(person[k]) for k in ("image0", "image1")]
-        rows.append({"row": row})
+    for row, question in table.iterrows():
+        history, prompt = UserHistory.from_benchmark(question), str(question["prompt"])
+        pair = [personal.open_picture(question[k]) for k in ("image0", "image1")]
+        rows.append({"row": row, "person": question["user_id"]})
         for name, judge_of in judges.items():
             first, second = judge_of(history)(pair, [prompt] * 2)
-            rows[-1][name] = (np.sign(first - second) * (1 if person["label0"] == 1 else -1) + 1) / 2
+            rows[-1][name] = (np.sign(first - second) * (1 if question["label0"] == 1 else -1) + 1) / 2
         if len(rows) % 50 == 0:
-            print(f"{len(rows)} people done", flush=True)
-    rows = pd.DataFrame(rows).set_index("row")
+            print(f"{len(rows)} of {len(table)} questions done", flush=True)
+    rows = pd.DataFrame(rows).set_index(["row", "person"])
     for name in judges:
         rows[[name]].to_csv(os.path.join(args.out, f"people_{name}.csv"))
     print(rows.mean())
@@ -261,16 +271,21 @@ def score(args):
     lines += ["\nEach taste is counted together with its opposite, so a judge that only follows a taste of its own gets 50%. 95% intervals over the pairs of face and look. "
               "The light meter reads exactly what these users care about. So for the small judge the question was only whether 8 pairs are enough to find out what that is."]
 
-    choices = [pd.read_csv(found(f"people_{name}.csv"), index_col="row") for name in JUDGES if os.path.exists(found(f"people_{name}.csv"))]
+    choices = [pd.read_csv(found(f"people_{name}.csv"), index_col=["row", "person"]) for name in JUDGES if os.path.exists(found(f"people_{name}.csv"))]
     if choices:
         choices = pd.concat(choices, axis=1, join="inner")
-        num["people"] = {"people": len(choices), "right": {name: interval(choices[name]) for name in choices}}
-        if "average" in choices:
-            num["people"]["better_than_average_taste"] = {name: interval(choices[name] - choices["average"]) for name in choices if name != "average"}
+        by_person = choices.groupby("person").mean()
+        num["people"] = {"people": len(by_person), "questions": len(choices), "right": {name: interval(by_person[name]) for name in choices}}
         lines += ["\n## Real people\n",
-                  f"{len(choices)} cases from Pick-a-Pic, a website where people chose between pictures. The judge saw 8 earlier choices of a person and had to guess the next one. "
-                  "The pictures show anything, not only portraits.\n", "| Judge | Right |", "|---|---|"]
-        lines += [f"| {JUDGES[name]} | {percent(c)} |" for name, c in num["people"]["right"].items()]
+                  f"{len(by_person)} people who chose between pictures on the website Pick-a-Pic. The judge saw 8 pairs with the choice of a person, and had to guess what the same person "
+                  f"chose in another pair ({len(choices)} questions). The pictures show anything, not only portraits. Only questions with two pictures that aren't among the examples.\n",
+                  "| Judge | Right | Better than knowing nothing about the person |", "|---|---|---|"]
+        for name, c in num["people"]["right"].items():
+            better = interval(by_person[name] - by_person["average"]) if "average" in by_person and name != "average" else None
+            if better:
+                num["people"].setdefault("better_than_average_taste", {})[name] = better
+            lines.append(f"| {JUDGES[name]} | {percent(c)} | " + (f"{better['diff']:+.0%} ({better['low']:+.0%} to {better['high']:+.0%})" if better else "") + " |")
+        lines += ["\n95% intervals over the people."]
 
     if os.path.exists(found("steered.csv")):
         num["steering"] = steering(args, main, portraits, num["portraits"][args.judge]["taste_spread"])
@@ -310,7 +325,7 @@ if __name__ == "__main__":
             command.add_argument("--judge", choices=["small", "laptop"], default="small", help="the one that steers")
             command.add_argument("--after", required=True, help="folder of the finished main experiment")
         if name == "people":
-            command.add_argument("--people", type=int, help="only so many, to try it out")
+            command.add_argument("--each", type=int, default=7, help="questions per person")
         if name == "steer":
             command.add_argument("--faces", help="folder of the reference faces, if it has moved since the main experiment")
             command.add_argument("--prompts", default=os.path.join(ROOT, "configs", "prompts.json"))

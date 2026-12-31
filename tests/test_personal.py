@@ -147,8 +147,8 @@ def test_taste_from_two_folders(tmp_path):
         UserHistory.from_folders(str(tmp_path / "likes"), str(tmp_path / "nothing"))
 
 
-def real_people(n: int = 6):
-    """A table like that of the large judge's authors: these people like warm pictures."""
+def real_people():
+    """A table like that of the large judge's authors: two people who like warm pictures, with 4 questions each."""
     import io
 
     import pandas as pd
@@ -158,10 +158,12 @@ def real_people(n: int = 6):
         im.save(file, "PNG")
         return file.getvalue()
 
-    warm, cold = content(picture(WARM, True)), content(picture(COLD, False))
+    liked, disliked = [[content(picture(colour, left)) for left in (True, False)] * 6 for colour in (WARM, COLD)]
+    new = content(picture((220, 170, 100), True)), content(picture((100, 170, 220), True))
+    asked = [(*new, 1.0), (*new[::-1], 0.0), (*new, 0.5), (liked[0], new[1], 1.0)]  # the last one is too easy: it contains an example
     return pd.DataFrame([{
-        "reference_list": [warm] * 8, "reference_list_bad": [cold] * 8, "reference_prompt_list": ["a cat"] * 8, "prompt": "a dog",
-        "image0": [warm, cold][i % 2], "image1": [cold, warm][i % 2], "label0": 0.5 if i == n - 1 else 1.0 - i % 2} for i in range(n)])
+        "user_id": user, "reference_list": liked, "reference_list_bad": disliked, "reference_prompt_list": ["a cat"] * 12, "prompt": "a dog",
+        "image0": first, "image1": second, "label0": answer} for user in (7, 9) for first, second, answer in asked])
 
 
 def test_choices_of_real_people(tmp_path, monkeypatch):
@@ -183,10 +185,11 @@ def test_choices_of_real_people(tmp_path, monkeypatch):
             return [0.0] * len(images)
 
     monkeypatch.setitem(rewards._REGISTRY, "PickScore", LikesNothing())
-    taste_test.judge_people(Namespace(judge=["small", "average"], out=str(tmp_path / "out"), people=None))
-    right = pd.concat([pd.read_csv(tmp_path / "out" / f"people_{name}.csv", index_col="row") for name in ("small", "average")], axis=1)
-    assert len(right) == 5  # the one who couldn't decide is left out
+    taste_test.judge_people(Namespace(judge=["small", "average"], out=str(tmp_path / "out"), each=5))
+    right = pd.concat([pd.read_csv(tmp_path / "out" / f"people_{name}.csv", index_col=["row", "person"]) for name in ("small", "average")], axis=1)
+    assert list(right.index) == [(0, 7), (1, 7), (4, 9), (5, 9)]  # nobody's undecided choice, and no picture that was among the examples
     assert (right["small"] == 1).all() and (right["average"] == 0.5).all()
+    assert len(taste_test.questions(real_people(), each=1)) == 2
 
 
 def test_poisoned_files_are_refused(tmp_path):
