@@ -93,7 +93,7 @@ class Results:
     # ---- comparisons -------------------------------------------------------------------------
     def plain_best_of(self, k: float, column: str) -> pd.Series:
         """Expected value for each face-prompt pair when the best of k plain images is delivered."""
-        return pd.Series({p: best_of_k(g["select"], g[column], k) for p, g in self.pool.groupby(PAIR)})
+        return pd.Series({p: best_of_k(g["select"], g[column], k) for p, g in self.pool.groupby(PAIR)}).rename_axis(PAIR)
 
     def of(self, method: str, column: str) -> pd.Series:
         return self.delivered[self.delivered["method"] == method].groupby(PAIR)[column].mean()

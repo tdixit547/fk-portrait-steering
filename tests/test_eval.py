@@ -206,6 +206,9 @@ def test_four_faces_share_one_light(toy, tmp_path):
     assert "Toy rehearsal" in page and "the best of the same 4 portraits" in page and "Extra time" not in page
     assert os.path.getsize(tmp_path / "four_faces.jpg") > 10_000
 
+    write(tmp_path, [r for r in rows if r["face"] == "person0"])  # an unfinished test can be scored too
+    assert four_faces.score(args)["pairs"] == 2
+
 
 def test_a_very_fast_computer_is_no_problem(toy, tmp_path):
     """Toy runs can be so quick that their time is rounded to 0.00 seconds."""
