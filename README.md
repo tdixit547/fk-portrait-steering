@@ -18,17 +18,18 @@ A good portrait needs the right **person**, the right **light** and good **quali
 
 When a judge can see, and which part of the picture it looks at, is not set by hand. It is measured first, on portraits that nobody steers.
 
-**What came out.** The two main tests, the second and the third point, were fixed and their results predicted before they were run:
+**What came out.** For the second, third and fourth point, the test and a prediction were written down before the run ([not every prediction was right](#are-the-steered-portraits-better)):
 
 - **A portrait can have two parents.** The light of one and the face of another grow into one picture.
-- **Four faces in one light do best.** Against simply keeping the best of the very same four portraits: **+0.12 standard deviations** (95% interval +0.04 to +0.20). The light gets better (+0.43), the face and the quality stay as they were.
+- **Four faces in one light beat the best of four.** Against simply keeping the best of the very same four portraits: **+0.12 standard deviations** (95% interval +0.04 to +0.20). The light gets better (+0.43), the face and the quality stay as they were.
+- **A simple edit at the end does that just as well.** Giving the finished portraits the average colour of the best lit one, as any photo editor can, also brings **+0.12** (+0.08 to +0.15). So for the light alone, [nobody has to steer](#could-the-colours-be-changed-afterwards).
 - **Dropping weak portraits along the way does not pay here.** Our steering beats the official recipe (+0.15, interval +0.06 to +0.24), but neither beats making four portraits and keeping the best (ours -0.08, the official one -0.23). Steering settles on one face [before any judge can tell whose it is](#why-is-the-best-of-4-so-hard-to-beat).
 - **It does pay where the judges can see earlier.** Without FaceID, our steering beats the best of four by +0.36 (+0.19 to +0.53), and the official recipe by +0.15 once more.
 - **One person's taste in light can be learned from 8 pairs of pictures** ("this one I like, this one I don't"), and steering follows it. Real people's choices between pictures of all kinds are another matter: there, knowing the person adds almost nothing to knowing what people like on average.
 
 ![Every method compared with the best of 4 plain portraits](docs/summary.png)
 
-*The overall mark of the delivered portrait: likeness counts half, light and quality a quarter each.*
+*The overall mark of the delivered portrait: likeness counts half, light and quality a quarter each. Not in the chart: setting exactly the light that was asked for (+0.71), because that sets [what the light meter reads](#could-the-colours-be-changed-afterwards).*
 
 ## How it works
 
@@ -67,7 +68,8 @@ The real portraits below were made by the full model, on the two free graphics c
 |---|---|
 | Does our steering beat the official recipe? (the main comparison) | **Yes, by a little:** +0.15 standard deviations (95% interval +0.06 to +0.24), better in 68% of 96 matched runs, and on average for all 6 people |
 | Does it beat making 4 portraits and keeping the best? | **No:** -0.08 (-0.18 to +0.02). Without FaceID **yes:** +0.36 (+0.19 to +0.53) |
-| Does anything beat that with FaceID? | **Yes, four faces in one light:** +0.12 (+0.04 to +0.20), better in 67% of 192 matched runs, and on average for 5 of 6 people |
+| Does anything beat that with FaceID? | **Yes, giving all four the best light:** +0.12 (+0.04 to +0.20), better in 67% of 192 matched runs, and on average for 5 of 6 people |
+| Does that need steering? | **No:** copying the average colour of the best lit portrait at the end brings the same: +0.12 (+0.08 to +0.15), better in 67% of the same runs, and on average for all 6 people |
 | Can a portrait have two parents? | **Yes:** 69% of the light arrives (51 to 85%), and the face stays the same (0.98 of 1) |
 | When and where can each judge see? | **Very differently:** the light can be judged at 10% of the way, quality from 70% and likeness from 80%, and only the lighting judge looks at the light |
 | Can it learn somebody's taste from 8 pairs of pictures? | **In light, yes:** right in 99% (warm or cold) and 96% (bright or dark) of the cases. **For real people's choices, hardly:** +1% (-3 to +5%) compared with the average taste |
@@ -86,6 +88,26 @@ Steering drops faces before anyone can recognise them ([see below](#why-is-the-b
 | **Measured** on new portraits | +0.04 (-0.09 to +0.16) | **+0.43** (+0.32 to +0.54) | -0.02 (-0.11 to +0.08) | **+0.12** (+0.04 to +0.20) |
 
 Most portraits (72%) got another one's light, and 71% of that light arrived. Against the official recipe, this method scores +0.28 (+0.18 to +0.39), and against our own steering +0.13 (+0.05 to +0.22). It takes 13% longer than four plain portraits. Half a plain portrait more, in the same time, would bring only +0.02. [All numbers](docs/four_faces/FOUR_FACES.md).
+
+### Could the colours be changed afterwards?
+
+Yes, and that works just as well. We tried the simplest alternative on the same 192 runs: finish the four portraits as they are, try each one with other colours too, and let the same judges choose ([all numbers](docs/colours/COLOURS.md)).
+
+| Compared with the best of the very same 4 portraits | Likeness | Light | Quality | Overall |
+|---|---|---|---|---|
+| Four faces, one light | +0.03 (-0.09 to +0.15) | +0.43 (+0.32 to +0.54) | -0.01 (-0.10 to +0.08) | **+0.12** (+0.04 to +0.20) |
+| **Afterwards:** the average colour of the best lit one | -0.01 (-0.07 to +0.04) | +0.48 (+0.36 to +0.60) | +0.01 (-0.08 to +0.10) | **+0.12** (+0.08 to +0.15) |
+| **Afterwards:** exactly the light that was asked for | **-0.43** (-0.84 to -0.02) | +3.79 (+2.68 to +4.90) | -0.08 (-0.20 to +0.03) | +0.71 (+0.41 to +1.01) |
+
+*The saved pictures were marked again for this test, so the first row differs a little from the table above.*
+
+- **Copying the colour brings the same, without any steering.** Most of the light is in the average colour ([see below](#when-and-where-can-each-judge-see)), so we had expected this. Both ways share what counts: keep all four faces, give everyone the best light, and choose at the end.
+- **Setting the light exactly satisfies the meter, not the eye.** The overall mark jumps, because this edit sets the very numbers that the light meter reads. But the likeness falls, which we had not expected, above all in the bright look "sunlit cafe" (FaceNet 0.70 instead of 0.80): the portraits turn milky. A perfect light mark doesn't make a good picture.
+- **Doing both** adds next to nothing to setting the light exactly: +0.04 (-0.00 to +0.09).
+
+![The same portraits with their colours changed halfway or afterwards](docs/colours/colours.jpg)
+
+*Not hand-picked: always the first noise, and one look per person in a fixed order.*
 
 ### Are the steered portraits better?
 
@@ -270,7 +292,7 @@ bash scripts/run_laptop.sh runs/laptop             # 576 real portraits in about
 
 If no faces are given, synthetic ones are generated, so no real person's photo is needed.
 
-**A portrait of one person**, made the way that did best: four faces, one light. What the experiment measured about the judges of both models is in `configs/`. Choose one of the four looks, or give any picture: it becomes the second parent, so the portrait gets its light. Say in a few words who it is: the photo passes on the face, but hardly the hair or the age. The photos stay on your computer.
+**A portrait of one person**, made with four faces in one light. What the experiment measured about the judges of both models is in `configs/`. Choose one of the four looks, or give any picture: it becomes the second parent, so the portrait gets its light. Say in a few words who it is: the photo passes on the face, but hardly the hair or the age. The photos stay on your computer.
 
 ![One person in the light of two pictures](docs/light_from_a_picture.jpg)
 
@@ -344,7 +366,7 @@ portrait_fk/
   toy.py               the cartoon world
   faceid.py vendor.py  IP-Adapter-FaceID and the official FK steering code (not modified)
 viewer/                index.html, the family tree of a run (?run=...), and mix.html, every face in every light
-scripts/               setup and run scripts for one or two GPUs and for a laptop, the tests of single ideas (two_parent_test.py, four_faces.py, taste_test.py, check_judges.py, next_idea.py), and helpers
+scripts/               setup and run scripts for one or two GPUs and for a laptop, the tests of single ideas (two_parent_test.py, four_faces.py, colours_afterwards.py, taste_test.py, check_judges.py, next_idea.py), the chart at the top (summary_chart.py), and helpers
 notebooks/             the whole experiment on Colab and on Kaggle
 configs/               the four looks, and what the experiment measured about the judges of both models
 docs/                  all results: numbers, pictures and every portrait's marks
@@ -369,6 +391,7 @@ docs/                  all results: numbers, pictures and every portrait's marks
 | The judges of the toy world saw earlier than real ones, so its gains looked too good | the toy world is sized so that its judges see when the real ones did. It was still too kind: its copies change more and its judges agree better, so it promised +0.52 where real portraits gave +0.15 |
 | Steering drops faces before anyone can recognise them. At the end, all four portraits are one face | the report counts how many faces are left after every check, and always compares with the best of the same number of plain portraits. "Four faces, one light" drops nobody |
 | ONNX Runtime can't run one of the face models on a T4 card with CUDA 13 | it moves that model to the processor by itself; the marks were checked again on another computer and agree within 0.001 |
+| The light meter reads averages, and an edit can set those directly. The mark gets almost perfect, while a bright portrait turns milky | this edit is reported next to the methods, with its pictures, and its mark isn't counted as a success |
 | CLIP, the usual pair of eyes for judging pictures, hardly sees light. A judge of taste that only had CLIP was guessing whether somebody likes warm or cold light | it also gets the readings of the light meter |
 | In the test set for judges of taste, one question in seven contains a picture that was already among the examples | only questions with two new pictures are asked, spread evenly over the people |
 | Two programs that start together both download the face models, and one of them reads a half-finished file | they are downloaded once before anything starts |
@@ -377,9 +400,9 @@ docs/                  all results: numbers, pictures and every portrait's marks
 ## Limits
 
 - 6 synthetic faces and one image model at a time. Pairs that share a face aren't fully independent.
-- The gains are small, and with FaceID they are all in the light, the one mark that is measured with the same meter that steers.
+- The gains are small, and with FaceID they are all in the light, the one mark that is measured with the same meter that steers. A simple colour edit at the end brings as much as four faces in one light. Whether it would also close the gap between our steering and the official recipe wasn't tested.
 - "Better" is what the judges measure. No people were asked.
-- "Light" is broad light and colour, not where a shadow falls. If only the light mattered, editing the colours afterwards could do it too; the point is that the judges choose it together with the face, while the picture is still being made.
+- "Light" is broad light and colour, not where a shadow falls. An edit can set exactly what the light meter reads, so a perfect mark doesn't prove that the light looks good.
 - When and where are measured per judge, not per prompt. A judge that sees early in one kind of scene and late in another gets the average.
 - Strong selection leaves variations of one portrait. The report shows how many families survive.
 - Only use photos of people who agreed to it.

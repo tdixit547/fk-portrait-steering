@@ -6,9 +6,10 @@ Make a portrait of one person: four at once, all in the best light of the four, 
     python -m portrait_fk.studio me.jpg --look "neon night" --laptop  # without an NVIDIA GPU
     python -m portrait_fk.studio me.jpg --likes yes/ --dislikes no/   # in your own taste
 
-This is the method that did best in the tests (scripts/four_faces.py). When the portraits are 60% finished,
-judges whose WHEN and WHERE were measured in the experiment say which light is the best, and who should get
-it. The best portrait is chosen at the end, when every judge can see.
+When the portraits are 60% finished, judges whose WHEN and WHERE were measured in the experiment say which
+light is the best, and who should get it. The best portrait is chosen at the end, when every judge can see.
+In the tests, this beat keeping the best of the same four (scripts/four_faces.py). Copying the colours of the
+best lit one at the end did as well (scripts/colours_afterwards.py).
 
 With --light-from, all four get the light of that picture instead. --likes and --dislikes are two folders
 with about 8 pictures each, best in pairs with the same names: this one I like, this one I don't. Your taste
