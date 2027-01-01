@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # What came after the main experiment, on a computer with two graphics cards. At Kaggle ("GPU T4 x2") each part takes about 2 hours.
 #
-#   bash scripts/run_follow_up.sh light MAIN OUT     four faces in one light; can a judge learn somebody's taste; the portrait tool
+#   bash scripts/run_follow_up.sh light MAIN OUT     four faces in one light, and the same with colours changed afterwards; can a judge
+#                                                    learn somebody's taste; the portrait tool
 #   bash scripts/run_follow_up.sh extras MAIN OUT    the diversity penalty, and steering without FaceID
 #
 # MAIN is the folder of the finished main experiment, or its unpacked zip. It is only read. Run it again after an interruption:
@@ -52,6 +53,7 @@ light() {
   try studio look --look "neon night"
   try studio light_from --light-from "$OUT/studio/rocket.jpg"
 
+  try python scripts/colours_afterwards.py "$MAIN" --four "$OUT/four_faces" --faces "$MAIN/faces" --out "$OUT/colours"
   try taste people --judge small clip average $PEOPLE
   taste portraits "$OUT/four_faces" --judge small clip laptop
   try taste steer "$OUT/four_faces" --after "$MAIN" --faces "$MAIN/faces" $FEW

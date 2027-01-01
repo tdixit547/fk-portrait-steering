@@ -1,16 +1,19 @@
 """
-Make a portrait of one person, steered by judges whose WHEN and WHERE were measured in the experiment.
+Make a portrait of one person: four at once, all in the best light of the four, and the best one is kept.
 
     python -m portrait_fk.studio me.jpg --look "golden hour"
     python -m portrait_fk.studio me.jpg --light-from sunset.jpg       # any picture as the second parent
     python -m portrait_fk.studio me.jpg --look "neon night" --laptop  # without an NVIDIA GPU
     python -m portrait_fk.studio me.jpg --likes yes/ --dislikes no/   # in your own taste
 
-With --light-from, all four portraits get the light of that picture when they are 60% finished, and
-the judges only choose among faces. --likes and --dislikes are two folders with about 8 pictures each,
-best in pairs with the same names: this one I like, this one I don't. Your taste then counts as much as
-likeness. Saves the best of 4 portraits, the other 3 and their family tree in runs/studio. All pictures
-stay on this computer. Only use photos of people who agreed to it.
+This is the method that did best in the tests (scripts/four_faces.py). When the portraits are 60% finished,
+judges whose WHEN and WHERE were measured in the experiment say which light is the best, and who should get
+it. The best portrait is chosen at the end, when every judge can see.
+
+With --light-from, all four get the light of that picture instead. --likes and --dislikes are two folders
+with about 8 pictures each, best in pairs with the same names: this one I like, this one I don't. Your taste
+then counts as much as likeness. Saves the best of 4 portraits, the other 3 and their family tree in
+runs/studio. All pictures stay on this computer. Only use photos of people who agreed to it.
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ import argparse
 import json
 import os
 
-from portrait_fk.eval.experiment import METHODS, with_taste
+from portrait_fk.eval.experiment import with_taste
 from portrait_fk.generate import SteerConfig, steer
 from portrait_fk.parts import PartTable
 from portrait_fk.rewards.personal import SAME_EYES
@@ -99,7 +102,7 @@ def main(argv=None) -> str:
     prompt = about(args.prompt or (looks[args.look]["prompt"] if args.look else NEUTRAL), args.person)
     taste, weights = personal_taste(args, known) if args.likes else (None, known["weights"])
     reward = build_portrait_reward(reference_face=face, light=light, quality=known["quality"], include_personal=taste, weights={**weights, "diversity": 0})
-    cfg = SteerConfig.for_steps(known["time_steps"], num_particles=4, **METHODS["two_parents"], **getattr(pipe, "size", {}))
+    cfg = SteerConfig.for_steps(known["time_steps"], num_particles=4, **getattr(pipe, "size", {})).keep_faces()
     trust, parts = TrustTable.from_dict(known["trust"]), PartTable(**known["parts"])
     if taste:
         trust, parts = trust.also_for(SAME_EYES), parts.also_for(SAME_EYES)

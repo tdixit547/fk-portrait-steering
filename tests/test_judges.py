@@ -33,6 +33,19 @@ def test_light_meter_ranks_by_distance_to_the_target():
         LightMeter({"mood": 3})
 
 
+def test_colours_changed_afterwards_read_as_they_should():
+    from skimage import data
+
+    from scripts.colours_afterwards import as_asked, with_average_of
+
+    astronaut, cup = (Image.fromarray(picture).resize((128, 128)) for picture in (data.astronaut(), data.coffee()))
+    mixed, wanted = read_light(with_average_of(astronaut, cup)), read_light(cup)
+    assert [mixed[k] for k in ("brightness", "warmth", "tint")] == pytest.approx([wanted[k] for k in ("brightness", "warmth", "tint")], abs=2)
+    for look in json.load(open("configs/prompts.json")):
+        before, after = LightMeter(look["light"])([astronaut, as_asked(astronaut, look["light"])])
+        assert after > max(before, -0.25)  # not exactly 0: a screen can't show some of the new colours
+
+
 def test_every_prompt_has_a_light_target():
     with open("configs/prompts.json") as f:
         for p in json.load(f):

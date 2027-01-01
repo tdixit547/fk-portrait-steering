@@ -138,7 +138,7 @@ def what_came_after(out, tmp, pipe, capsys):
     from argparse import Namespace
 
     from portrait_fk import studio
-    from scripts import four_faces, taste_test
+    from scripts import colours_afterwards, four_faces, taste_test
 
     args = Namespace(after=out, out=str(tmp / "four"), faces=None, prompts="configs/prompts.json", repeats=[0, 1], pairs=2)
     with pytest.raises(SystemExit, match="other faces or looks"):  # the main experiment here had one look only
@@ -156,6 +156,11 @@ def what_came_after(out, tmp, pipe, capsys):
     page = capsys.readouterr().out
     assert num["runs"] == 4 and num["pairs"] == 2 and 0 < num["extra_time"] and "Extra time" in page and "Toy" not in page
     assert os.path.exists(tmp / "four" / "four_faces.jpg")
+
+    num = colours_afterwards.main(Namespace(after=out, four=args.out, faces=None, out=str(tmp / "colours")))
+    assert num["runs"] == 4 and all(set(num["against"][other]) == {"shared", "asked"} for other in ("plain", "one_light"))
+    assert num["marked_again"]["overall"] == pytest.approx(0, abs=1e-6)  # the same pictures get the same marks
+    assert sorted(os.listdir(tmp / "colours")) == ["COLOURS.md", "colours.jpg", "images.csv", "numbers.json"]
 
     taste = Namespace(portraits=args.out, after=out, out=str(tmp / "taste"), judge="small", faces=None, prompts=args.prompts, pairs=2)
     taste_test.judge_portraits(Namespace(**{**vars(taste), "judge": ["small", "clip"]}))
@@ -233,8 +238,9 @@ def test_laptop_experiment_is_marked_afterwards(small_world, pipe, monkeypatch):
     made = studio.main([photo, "--laptop", "--light-from", sunset, "--calibration", os.path.join(out, "calibration.json"), "--out", str(tmp / "me")])
     trace = json.load(open(os.path.join(made, "trace.json")))
     assert Image.open(os.path.join(made, "best.png")).size == (24, 32)
-    assert [s["light_from"][0] for s in trace["steps"] if s["sampling_idx"] in (5, 6)] == [None, "given"]  # from 60% of the way on
-    assert trace["steps"][0]["trust"].keys() == {"identity", "lighting", "quality"}
+    once, end = trace["steps"]  # one check at 60% of the way: all get that light, and nobody is dropped
+    assert (once["sampling_idx"], once["light_from"], once["parents"]) == (6, ["given"] * 4, [0, 1, 2, 3]) and end["parents"] == [0, 1, 2, 3]
+    assert once["trust"].keys() == {"identity", "lighting", "quality"}
 
 
 def test_two_parent_test_makes_and_scores_children(small_world, capsys):
