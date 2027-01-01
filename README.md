@@ -106,6 +106,27 @@ The toy world did not warn us. Steering settles just as early there, but the cop
 
 **What to try next:** keep all four faces to the end, pass around only the best light, and choose when every judge can see. Calculated from the plain runs and the measured swaps, that should score about 0.07 above the best of the same four portraits (`python scripts/next_idea.py`). This is a calculation, not a result.
 
+### When does steering beat the best of 4?
+
+If this explanation is right, steering should do better where the judges can see earlier. Without FaceID they can. Then the portraits only follow the words of the prompt, and their likeness varies more than twice as much. Halfway through, the likeness judge's early scores agree with its final ones at 0.61 instead of 0.32, those of the quality judge at 0.64 instead of 0.15. The same experiment without FaceID, with 2 repeats ([all numbers](docs/no_faceid/RESULTS.md)):
+
+| With FaceID | Without FaceID |
+|---|---|
+| ![With FaceID, the dots are below the line](docs/results/best_of_k.png) | ![Without FaceID, the dots are above the line](docs/no_faceid/best_of_k.png) |
+
+| Overall mark | With FaceID | Without FaceID |
+|---|---|---|
+| When + where vs the official recipe | **+0.15** (+0.06 to +0.24) | **+0.15** (+0.02 to +0.27) |
+| When + where vs the best of 4 plain portraits | -0.08 (-0.18 to +0.02) | **+0.36** (+0.19 to +0.53) |
+| When + where vs the best of about 6 plain portraits, which take just as long | -0.15 (-0.25 to -0.04) | **+0.26** (+0.09 to +0.44) |
+| Official recipe vs the best of 4 plain portraits | -0.23 (-0.37 to -0.09) | **+0.21** (+0.03 to +0.38) |
+
+So steering pays when the judges can see while there is still something to choose from, and our way beats the official recipe in both cases. Two cases are not a law, but how early the judges can see is cheap to measure on a few plain runs, before steering anything.
+
+For a portrait of one certain person, FaceID is still worth more than any steering: one plain portrait with it has a likeness of 0.77 (FaceNet), a steered one without it 0.62.
+
+**A penalty for look-alikes** was part of the original plan, to keep different faces in the race. It changed nothing: +0.00 (-0.11 to +0.11) compared with "when" alone, and the four finished portraits are just as alike. Every check is equally strict, whatever the scores say. So the penalty can change who is copied, but not how many are dropped.
+
 ### Can a portrait have two parents?
 
 Yes. 24 plain runs of the full model were taken back to a point halfway, and all 96 portraits finished twice with the same noise: once as they were, once with the light of another portrait ([all numbers and pictures](docs/two_parents_full_model/TWO_PARENTS.md), made by `scripts/two_parent_test.py`).

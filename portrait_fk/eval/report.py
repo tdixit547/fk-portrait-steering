@@ -473,9 +473,10 @@ def charts(r: Results, num: dict) -> None:
     fig, ax = plt.subplots(figsize=(6.4, 3.8))
     ks = list(num["plain_curve"])
     ax.plot(ks, list(num["plain_curve"].values()), color="#9a9a9a", linewidth=2, label="Best of k plain images")
-    for m, colour in zip(r.methods, ("#257de0", "#f47230", "#00b894", "#f2a600", "#8e5bd0")):
-        y = num["delivered"][m]["overall"]
-        ax.plot([num["particles"]], [y], "o", color=colour, markersize=10, markeredgecolor="white", markeredgewidth=2, label=f"{METHOD_NAMES[m]}: {y:+.2f}")
+    marks, too_close = [num["delivered"][m]["overall"] for m in r.methods], 0.04 * np.ptp([*num["plain_curve"].values()])
+    for i, (m, y, colour) in enumerate(zip(r.methods, marks, ("#257de0", "#f47230", "#00b894", "#f2a600", "#8e5bd0"))):
+        beside = sum(abs(y - other) < too_close for other in marks[:i])  # side by side, so that no dot hides another
+        ax.plot([num["particles"] * 2 ** (0.12 * beside)], [y], "o", color=colour, markersize=10, markeredgecolor="white", markeredgewidth=2, label=f"{METHOD_NAMES[m]}: {y:+.2f}")
     ax.set_xscale("log", base=2)
     ticks = [k for k in (1, 2, 4, 8, 16, 32) if k <= r.pool_size]
     ax.set_xticks(ticks, [str(k) for k in ticks])
