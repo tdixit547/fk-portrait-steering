@@ -1,9 +1,10 @@
 """
 Is it worth handing over the light while the pictures are still being made? The simplest alternative to "four faces, one light":
-finish the four portraits as they are, and change their colours afterwards, which any photo editor can do. Two ways:
+finish the four portraits as they are, and change their colours afterwards, which any photo editor can do. Three ways:
 
 `shared`: every finished portrait is tried with the average colour of the best lit one of the four.
 `asked`: every finished portrait is tried in exactly the light that was asked for (its brightness, warmth and so on).
+`both`: the same as `asked`, but with the portraits that already shared one light halfway.
 
 The judges that steer see every portrait with and without the change, and the best one is delivered. It is compared with the best
 of the same four as they were, and with "four faces, one light" from the same noise.
@@ -12,7 +13,8 @@ of the same four as they were, and with "four faces, one light" from the same no
 
 Expected, written down before the run: `shared` is about as good as "four faces, one light". Between finished portraits just as much
 of the light arrived (69%), and the quality fell by 0.12 to 0.17 standard deviations instead of 0.09 (docs/two_parents_full_model).
-`asked` gets an almost perfect mark for the light, because it sets what the light meter reads. What it costs in quality is open.
+`asked` gets an almost perfect mark for the light, because it sets what the light meter reads, so its overall mark should be the
+best. What it costs in quality is open. `both` is no better than `asked`: what the shared light brings, the editing brings as well.
 """
 
 import argparse
@@ -31,7 +33,8 @@ from portrait_fk.eval.experiment import example_pairs, run_id  # noqa: E402
 from portrait_fk.eval.report import NAMES, PAIR, Results, delivered, fmt, matched, picture_grid  # noqa: E402
 from portrait_fk.faceid import about  # noqa: E402
 
-WAYS = {"shared": "Colours afterwards: the average of the best lit one", "asked": "Colours afterwards: exactly the light that was asked for"}
+WAYS = {"shared": "Colours afterwards: the average of the best lit one", "asked": "Colours afterwards: exactly the light that was asked for",
+        "both": "Four faces, one light, and then exactly the light that was asked for"}
 
 
 def recolour(picture: Image.Image, change) -> Image.Image:
@@ -99,15 +102,16 @@ def main(args) -> dict:
         for seed in sorted(pair["seed"].unique()):
             plain, one_light = (finished(run_id(method, face, p, seed)) for method in ("plain", "one_light"))
             lights = pair[pair["seed"] == seed].set_index("slot")["steer_lighting"]
-            changed = {"shared": [with_average_of(picture, plain[lights.idxmax()]) for picture in plain], "asked": [as_asked(picture, look["light"]) for picture in plain]}
-            scores = {way: reward(pictures, [prompt] * len(pictures)) for way, pictures in {"plain": plain, **changed}.items()}
+            before = {"shared": plain, "asked": plain, "both": one_light}
+            changed = {"shared": [with_average_of(picture, plain[lights.idxmax()]) for picture in plain],
+                       **{way: [as_asked(picture, look["light"]) for picture in before[way]] for way in ("asked", "both")}}
             picks = {method: (int(chosen[run_id(method, face, p, seed)]), False) for method in ("plain", "one_light")}
             pictures = {"plain": plain[picks["plain"][0]], "one_light": one_light[picks["one_light"][0]]}
             for way in WAYS:
-                both = scores["plain"] + scores[way]  # as they were, then with other colours
-                best = int(np.argmax(both))
+                tried = before[way] + changed[way]  # as they were, then with other colours
+                best = int(np.argmax(list(reward(before[way], [prompt] * len(plain))) + list(reward(changed[way], [prompt] * len(plain)))))
                 picks[way] = (best % len(plain), best >= len(plain))
-                pictures[way] = (plain + changed[way])[best]
+                pictures[way] = tried[best]
             marks = judges(list(pictures.values()), prompt)
             rows += [{"run_id": run_id(method, face, p, seed), "method": method, "face": face, "prompt_idx": p, "seed": seed, "slot": slot, "changed": new,
                       **{f"steer_{k}": np.nan for k in after.weights[face]}, **{f"judge_{k}": marks[k][i] for k in after.marks}}
@@ -131,6 +135,7 @@ def score(args, after: Results, rows: pd.DataFrame, made: pd.DataFrame, sheet: l
         "runs": int(best.groupby([*PAIR, "seed"]).ngroups), "pairs": int(best.groupby(PAIR).ngroups),
         "against": {other: {way: {c: matched(best, way, other, c) for c in columns} for way in WAYS} for other in ("plain", "one_light")},
         "one_light": {c: matched(best, "one_light", "plain", c) for c in columns},
+        "added_by_sharing": {c: matched(best, "both", "asked", c) for c in columns},
         "changed": {way: float(best[best["method"] == way]["changed"].mean()) for way in WAYS},
         # the same portraits marked twice: if the pictures were kept as JPEG, this is what that does to the marks
         "marked_again": {c: float((once_more[c] - once_more[f"{c}_before"]).mean()) for c in columns},
@@ -139,17 +144,19 @@ def score(args, after: Results, rows: pd.DataFrame, made: pd.DataFrame, sheet: l
         json.dump(num, f, indent=2, allow_nan=False)
     names = " | ".join(NAMES[c] for c in columns)
     lines = ["# Could the colours be changed afterwards?\n",
-             f"The simplest alternative to handing over the light halfway: finish the {after.plan['particles']} portraits as they are, and then change their colours. Each is tried in two ways, "
-             "with the average colour of the best lit one, and in exactly the light that was asked for. The judges that steer choose the best portrait, with or without the change. "
+             f"The simplest alternative to handing over the light halfway: finish the {after.plan['particles']} portraits as they are, and then change their colours. Each is tried "
+             "with the average colour of the best lit one, or in exactly the light that was asked for. The judges that steer choose the best portrait, with or without the change. "
              f"{num['runs']} runs, the same as in the test of four faces in one light. Differences in standard deviations, with 95% intervals over {num['pairs']} pairs of face and look.\n"]
     for other, title in (("plain", "the best of the same portraits as they were"), ("one_light", "four faces, one light")):
         lines += [f"| Compared with {title} | {names} |", "|---|" + "---|" * len(columns)]
         results = {**({"Four faces, one light": num["one_light"]} if other == "plain" else {}), **{WAYS[way]: num["against"][other][way] for way in WAYS}}
         lines += [f"| {name} | " + " | ".join(fmt(c[k]) for k in columns) + " |" for name, c in results.items()] + [""]
-    lines += ["The delivered portrait had other colours in " + " and ".join(f"{share:.0%} ({way})" for way, share in num["changed"].items()) + " of the runs. "
+    lines += ["Does sharing the light halfway still add something if the colours are changed afterwards anyway (the last row against the one before)? "
+              f"Overall **{fmt(num['added_by_sharing']['overall'])}**.\n",
+              "The delivered portrait had other colours in " + " and ".join(f"{share:.0%} ({way})" for way, share in num["changed"].items()) + " of the runs. "
               "The light is measured with the same meter that chooses it, and `asked` sets exactly what this meter reads. Whether the pictures look natural has to be seen:\n"]
     if sheet:
-        picture_grid(os.path.join(args.out, "colours.jpg"), [files for _, files in sheet], ["as it was", "one light, halfway", "shared colour,\nafterwards", "asked colour,\nafterwards"], [look for look, _ in sheet])
+        picture_grid(os.path.join(args.out, "colours.jpg"), [files for _, files in sheet], ["as it was", "one light, halfway", "shared colour,\nafterwards", "asked colour,\nafterwards", "one light, and\nasked colour"], [look for look, _ in sheet])
         for _, files in sheet:
             for file in files:
                 os.remove(file)

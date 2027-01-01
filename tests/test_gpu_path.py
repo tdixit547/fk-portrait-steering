@@ -158,7 +158,7 @@ def what_came_after(out, tmp, pipe, capsys):
     assert os.path.exists(tmp / "four" / "four_faces.jpg")
 
     num = colours_afterwards.main(Namespace(after=out, four=args.out, faces=None, out=str(tmp / "colours")))
-    assert num["runs"] == 4 and all(set(num["against"][other]) == {"shared", "asked"} for other in ("plain", "one_light"))
+    assert num["runs"] == 4 and all(set(num["against"][other]) == {"shared", "asked", "both"} for other in ("plain", "one_light"))
     assert num["marked_again"]["overall"] == pytest.approx(0, abs=1e-6)  # the same pictures get the same marks
     assert sorted(os.listdir(tmp / "colours")) == ["COLOURS.md", "colours.jpg", "images.csv", "numbers.json"]
 
