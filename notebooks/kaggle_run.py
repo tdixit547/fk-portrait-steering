@@ -6,11 +6,11 @@ confirmed phone number). Then "Save Version" > "Save & Run All". It runs without
 files under "Output".
 
     PART = "main"      the main experiment, about 5 hours
-    PART = "light"     afterwards: four faces in one light, somebody's taste, and the portrait tool; about 2 hours
+    PART = "light"     afterwards: four faces in one light, somebody's taste, and the portrait tool; about 3 hours
     PART = "extras"    afterwards: the diversity penalty, and steering without FaceID; about 2 hours
 
 For the last two, first add the notebook of the main experiment under "Input". With QUICK = True, a part is tried out with a few
-images, in about 15 minutes.
+images, in about 25 minutes.
 """
 import glob
 import os

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# What came after the main experiment, on a computer with two graphics cards. At Kaggle ("GPU T4 x2") each part takes about 2 hours.
+# What came after the main experiment, on a computer with two graphics cards. At Kaggle ("GPU T4 x2") they take about 3 and 2 hours.
 #
 #   bash scripts/run_follow_up.sh light MAIN OUT     four faces in one light, and the same with colours changed afterwards; can a judge
 #                                                    learn somebody's taste; the portrait tool
