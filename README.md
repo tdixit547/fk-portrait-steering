@@ -1,6 +1,6 @@
 # When and where: portraits with two parents
 
-[![tests](https://github.com/tdixit547/fk-portrait-steering/actions/workflows/tests.yml/badge.svg?branch=two-parents)](https://github.com/tdixit547/fk-portrait-steering/actions/workflows/tests.yml)
+[![tests](https://github.com/tdixit547/fk-portrait-steering/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/tdixit547/fk-portrait-steering/actions/workflows/tests.yml)
 
 ![Every face in every light](docs/every_light.jpg)
 
@@ -246,7 +246,7 @@ Three parts are borrowed. Mixing the coarse part of one image with the fine part
 
 ## Run it
 
-**On Colab, for free:** [open the notebook](https://colab.research.google.com/github/tdixit547/fk-portrait-steering/blob/two-parents/notebooks/colab_quickstart.ipynb) and choose **Runtime > Run all**. It saves everything on your Google Drive, and continues where it stopped if you run it again.
+**On Colab, for free:** [open the notebook](https://colab.research.google.com/github/tdixit547/fk-portrait-steering/blob/main/notebooks/colab_quickstart.ipynb) and choose **Runtime > Run all**. It saves everything on your Google Drive, and continues where it stopped if you run it again.
 
 **On Kaggle, for free, on two graphics cards:** make a new notebook there, paste [kaggle_run.py](notebooks/kaggle_run.py) into its first cell, choose **GPU T4 x2** and **Internet on** in its settings, then **Save & Run All**. This is how the results above were made. The waiting line for the cards can be long (up to one and a half hours for us). The run then takes 5 hours, and your computer can be off. The tests that came afterwards are two more parts of the same file (3 and 2 hours): change `PART` in its first lines.
 

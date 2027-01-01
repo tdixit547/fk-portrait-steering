@@ -41,7 +41,7 @@ if PART != "main":
     do(f"python -m zipfile -e {finished[0]} {MAIN}")
 do("nvidia-smi --query-gpu=name,memory.total --format=csv,noheader; nproc; free -h | sed -n 2p; df -h /tmp /kaggle/working; python --version")
 do("python -c \"import torch; print('torch', torch.__version__, 'cards', torch.cuda.device_count())\"")
-do(f"git clone -q -b two-parents https://github.com/tdixit547/fk-portrait-steering.git {CODE} && git -C {CODE} log --oneline -1")
+do(f"git clone -q https://github.com/tdixit547/fk-portrait-steering.git {CODE} && git -C {CODE} log --oneline -1")
 if do(f"cd {CODE} && bash scripts/setup_gpu.sh", "setup.log") == 0:
     do("python -c \"import onnxruntime as ort; print('onnxruntime', ort.__version__, ort.get_available_providers())\"")
     if PART == "main":
